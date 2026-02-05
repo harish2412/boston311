@@ -132,7 +132,6 @@ airflow.db
 # GCP / BIGQUERY / SECRETS
 # ==============================
 # Never commit service account keys or credential files
-*.yaml
 *.yml
 secrets/
 gcp_keys/

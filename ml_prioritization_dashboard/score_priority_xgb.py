@@ -133,6 +133,17 @@ meta_cols = [
 df_out = df[meta_cols].copy()
 df_out["priority_score"] = proba
 
+# --- NEW: add monitoring columns -----------------------------
+
+# When this scoring run happened (for lookback window in monitor_model.py)
+df_out["prediction_timestamp"] = pd.Timestamp.utcnow()
+
+# Placeholder label column so monitor_model.py can query it;
+# stays NULL in BigQuery until you wire in real outcomes.
+df_out["resolved_ontime_label"] = None
+
+# -------------------------------------------------------------
+
 # Rank by score (highest = most critical)
 df_out = df_out.sort_values("priority_score", ascending=False).reset_index(drop=True)
 
