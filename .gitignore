@@ -1,0 +1,41 @@
+# Original code, read only
+reference/
+
+# Secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.json.key
+*sa*.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Artifacts and data (stored in GCS / DVC)
+*.pkl
+*.joblib
+*.faiss
+*.safetensors
+*.bin
+mlruns/
+data/raw/
+data/processed/
+models/
+outputs/
+
+# Airflow local
+infra/airflow/logs/
+infra/airflow/plugins/__pycache__/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json
