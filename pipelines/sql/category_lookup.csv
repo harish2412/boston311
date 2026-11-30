@@ -1,0 +1,147 @@
+source_field,new_value,new_count,legacy_type,legacy_reason,legacy_subject,legacy_department,legacy_neighborhood,match,note
+service_name,Litter & Debris,12821,Requests for Street Cleaning,Street Cleaning,,,,close,
+service_name,Illegal Parking,9175,Parking Enforcement,Enforcement & Abandoned Vehicles,,,,exact,
+service_name,Missed Waste Pick-up,5323,Missed Trash/Recycling/Yard Waste/Bulk Item,Sanitation,,,,exact,
+service_name,Street Light Outage,5232,Street Light Outages,Street Lights,,,,exact,
+service_name,Domestic Animal Issue,5097,Animal Generic Request,Animal Issues,,,,close,
+service_name,Improper Trash Storage,4107,Improper Storage of Trash (Barrels),Code Enforcement,,,,exact,
+service_name,Dead Animal General,3939,Pick up Dead Animal,Street Cleaning,,,,exact,
+service_name,Illegal Dumping or Disposal,3747,Illegal Dumping,Code Enforcement,,,,exact,
+service_name,Trash Placed Out Early,3741,Improper Storage of Trash (Barrels),Code Enforcement,,,,close,
+service_name,Wild Animal Issue,3382,Animal Generic Request,Animal Issues,,,,close,
+service_name,Sidewalk Repair,3311,Sidewalk Repair (Make Safe),Highway Maintenance,,,,exact,
+service_name,Fallen Tree or Branches,3035,Tree Emergencies,Trees,,,,close,
+service_name,Pruning Request,2768,Tree Maintenance Requests,Trees,,,,close,
+service_name,Pothole,2700,Request for Pothole Repair,Highway Maintenance,,,,exact,
+service_name,Overflowing Trash,2575,Empty Litter Basket,Highway Maintenance,,,,close,
+service_name,Illegally Blocked Sidewalk,2225,Poor Conditions of Property,Code Enforcement,,,,approx,
+service_name,Needle Pickup,2144,Needle Pickup,Needle Program,,,,exact,
+service_name,Park Groundskeeping,2097,Ground Maintenance,Park Maintenance & Safety,,,,exact,
+service_name,Other,1975,Other,Other,,,,none,
+service_name,Illegal Graffiti,1606,Graffiti Removal,Graffiti,,,,exact,
+service_name,Utility Contractor Complaints,1414,Contractor Complaints,Highway Maintenance,,,,close,
+service_name,Tree or Stump Removal,1386,Tree Maintenance Requests,Trees,,,,close,
+service_name,Broken Park Equipment,1350,Equipment Repair,Park Maintenance & Safety,,,,exact,
+service_name,Overgrown Weeds,1266,Poor Conditions of Property,Code Enforcement,,,,approx,
+service_name,Street Light Other,1141,General Lighting Request,Street Lights,,,,close,
+service_name,Sticker Request,913,Sticker Request,Recycling,,,,exact,
+service_name,Construction Debris,808,Construction Debris,Code Enforcement,,,,exact,
+service_name,Street Light Knockdown,751,Street Light Knock Downs,Street Lights,,,,exact,
+service_name,Traffic Signal Request,640,Requests for Traffic Signal Studies or Reviews,Traffic Management & Engineering,,,,close,
+service_name,Missing / Knocked Down Sign,621,Missing Sign,Signs & Signals,,,,close,
+service_name,Abandoned Vehicles,619,Abandoned Vehicles,Enforcement & Abandoned Vehicles,,,,exact,
+service_name,Planting Request,562,New Tree Requests,Trees,,,,close,
+service_name,Rat Activity,540,Rodent Activity,Environmental Services,,,,exact,
+service_name,Unauthorized Signage,535,Illegal Posting of Signs,Code Enforcement,,,,exact,
+service_name,Parks General Request,432,Parks General Request,Administrative & General Requests,,,,exact,
+service_name,New / Modified Sign Request,424,New Sign  Crosswalk or Pavement Marking,Signs & Signals,,,,exact,
+service_name,Lost Pet,390,Animal Generic Request,Animal Issues,,,,approx,
+service_name,Park Litter & Debris,370,Ground Maintenance,Park Maintenance & Safety,,,,approx,
+service_name,Ballfield Issue,296,Ground Maintenance,Park Maintenance & Safety,,,,approx,
+service_name,Student Move-In (Trash Collection),280,Student Move-in Issues,General Request,,,,close,
+service_name,Park Overflowing Trash Can,256,Empty Litter Basket,Highway Maintenance,,,,approx,
+service_name,Broken Public Waste Receptacle,239,Litter Basket Maintenance,Highway Maintenance,,,,close,
+service_name,Unauthorized Vending,235,Illegal Vending,Code Enforcement,,,,exact,
+service_name,Park Light Outage,222,Parks Lighting/Electrical Issues,Park Maintenance & Safety,,,,exact,
+service_name,Unsatisfactory Living Conditions,183,Unsatisfactory Living Conditions,Housing,,,,exact,
+service_name,Code Enforcement Collection,156,CE Collection,Street Cleaning,,,,exact,
+service_name,Install New Signal,135,Requests for Traffic Signal Studies or Reviews,Traffic Management & Engineering,,,,approx,
+service_name,No Building Permit or Violation of Permit,133,Work w/out Permit,Building,,,,close,
+service_name,Request New Markings,117,New Sign  Crosswalk or Pavement Marking,Signs & Signals,,,,close,
+service_name,Street Light Electrical Safety,110,General Lighting Request,Street Lights,,,,approx,
+service_name,Traffic Signal Knockdown,99,Traffic Signal Repair,Signs & Signals,,,,close,
+service_name,Building Maintenance Violations,99,Maintenance Complaint - Residential,Housing,,,,approx,
+service_name,Park Dead Animal,98,Pick up Dead Animal,Street Cleaning,,,,close,
+service_name,Illegal Yard Parking,96,Parking on Front/Back Yards (Illegal Parking),Code Enforcement,,,,exact,
+service_name,Crosswalk Maintenance,93,Pavement Marking Inspection,Operations,,,,close,
+service_name,Pest Infestation - Residential,89,Pest Infestation - Residential,Housing,,,,exact,
+service_name,Insufficient Heat,86,Heat - Excessive  Insufficient,Housing,,,,exact,
+service_name,Lane Divider,85,Pavement Marking Inspection,Operations,,,,approx,
+service_name,Park Suggestions,85,Park Improvement Requests,Park Maintenance & Safety,,,,close,
+service_name,Building Contractor Complaint,84,Contractors Complaint,Building,,,,exact,
+service_name,Park Graffiti,79,Graffiti Removal,Graffiti,,,,close,
+service_name,Unsanitary Conditions at Establishment,70,Unsanitary Conditions - Establishment,Health,,,,exact,
+service_name,Request New Public Waste Receptacle,69,Request for Litter Basket Installation,Street Cleaning,,,,exact,
+service_name,General Emergency,66,Other,Other,,,,none,
+service_name,Road Marking Maintenance,64,Pavement Marking Inspection,Operations,,,,close,
+service_name,Request New Crosswalk,47,New Sign  Crosswalk or Pavement Marking,Signs & Signals,,,,close,
+service_name,Locked Gates,43,Other,Other,,,,none,
+service_name,Abandoned Bicycles,42,Abandoned Bicycle,Abandoned Bicycle,,,,exact,
+service_name,Unsafe Structure,42,Unsafe Dangerous Conditions,Building,,,,exact,
+service_name,ISD Emergency Response,32,Other,Other,,,,none,
+service_name,Utility Casting Repair,31,Utility Casting Repair,Highway Maintenance,,,,exact,
+service_name,Cemetery Maintenance,29,Cemetery Maintenance Request,Cemetery,,,,exact,
+service_name,Dropped Personal Item,28,Other,Other,,,,none,
+service_name,Food Alert Unconfirmed,27,Food Alert - Unconfirmed,Health,,,,exact,
+service_name,Missing Manhole Cover,25,Sidewalk Cover / Manhole,Sidewalk Cover / Manhole,,,,exact,
+service_name,Fences/Guardrails/Bollards,24,Other,Other,,,,none,
+service_name,Parking Meter Repairs,23,Parking Meter Repairs,Operations,,,,exact,
+service_name,"Unsatisfactory Utilities - (Electrical, Plumbing) - Residential",20,Unsatisfactory Utilities - Electrical  Plumbing,Housing,,,,exact,
+service_name,Adjoining Property Construction,15,Protection of Adjoining Property,Building,,,,exact,
+service_name,Bicycle Racks / Bicycle Parking,14,Bicycle Issues,Boston Bikes,,,,close,
+service_name,Municipal Lots,14,Other,Other,,,,none,
+service_name,ISD Other,13,Other,Other,,,,none,
+service_name,Damaged/Faded Sign,12,Other,Other,,,,none,
+service_name,Bluebikes,12,Other,Other,,,,none,
+service_name,Illegal Use and Occupancy of Property,9,Other,Other,,,,none,
+service_name,Exterior Complaint - Residential,8,Poor Conditions of Property,Code Enforcement,,,,approx,
+service_name,"No Utilities (Electrical, Gas, Water)",8,Other,Other,,,,none,
+service_name,Displacement Emergency,7,Other,Other,,,,none,
+service_name,Knocked Down Sign,7,Other,Other,,,,none,
+service_name,Illegal Work at a Legal Auto Body Shop,7,Other,Other,,,,none,
+service_name,OPC Public Inquiry,5,Other,Other,,,,none,
+service_name,Short Term Rental,5,Short Term Rental,Housing,,,,exact,
+service_name,Illegal Rooming House,5,Illegal Rooming House,Building,,,,exact,
+service_name,Overflowing or Un-kept Dumpster,4,Overflowing or Un-kept Dumpster,Environmental Services,,,,exact,
+service_name,PWD General,3,Other,Other,,,,none,
+service_name,Bridge Maintenance,3,Bridge Maintenance,Bridge Maintenance,,,,exact,
+service_name,Sewage/Septic Back-Up,3,Sewage/Septic Back-Up,Housing,,,,exact,
+service_name,Cross Metering,3,Cross Metering - Sub-Metering,Housing,,,,exact,
+service_name,Moving Permits,2,Other,Other,,,,none,
+service_name,Smoke / Carbon Monoxide Detector,2,Other,Other,,,,none,
+service_name,Overcrowding,2,Overcrowding,Housing,,,,exact,
+service_name,News Boxes,1,News Boxes,Highway Maintenance,,,,exact,
+service_name,Snow Plowing,1,Request for Snow Plowing,Street Cleaning,,,,exact,
+service_name,Fire or Flood in Food Establishment,1,Fire in Food Establishment,Health,,,,close,
+service_name,Emergency Responder Snow Plowing,1,Request for Snow Plowing (Emergency Responder),Street Cleaning,,,,exact,
+assigned_department,Public Works Department (PWD),56144,,,Public Works Department,PWDx,,exact,
+assigned_department,Parks & Recreation,14695,,,Parks & Recreation Department,PARK,,exact,
+assigned_department,Boston Transportation Department (BTD),12975,,,Transportation - Traffic Division,BTDT,,exact,
+assigned_department,Animal Care & Control,8869,,,Animal Control,INFO,,close,legacy recorded Animal Control cases under department INFO (99%)
+assigned_department,Boston Public Health Commission (BPHC),2144,,,Mayor's 24 Hour Hotline,GEN,,close,legacy Needle Program rows use this subject/department
+assigned_department,Boston 311,2042,,,Mayor's 24 Hour Hotline,INFO,,close,INFO is the legacy 311 desk code; GEN is this subject's most common department
+assigned_department,Inspectional Services,1580,,,Inspectional Services,ISD,,exact,
+assigned_department,City of Boston Property Management,739,,,Property Management,PROP,,exact,
+assigned_department,Neighborhood Services,7,,,Neighborhood Services,INFO,,exact,legacy recorded this subject under department INFO (100%)
+assigned_department,Boston Police Department (BPD),4,,,Boston Police Department,INFO,,exact,legacy recorded this subject under department INFO (100%)
+assigned_department,MBTA (Mass Bay Transit Authority),2,,,Other,Other,,none,
+assigned_department,Boston Fire Department (BFD),2,,,Other,Other,,none,
+assigned_department,Mass DCR,2,,,Other,Other,,none,
+assigned_department,Mayor's Office of Housing (MOH),1,,,Other,Other,,none,
+assigned_department,Eversource,1,,,Other,Other,,none,
+neighborhood,Dorchester,14256,,,,,Dorchester,exact,84% of legacy cases in same precincts
+neighborhood,South End,8980,,,,,South End,exact,77%
+neighborhood,Roxbury,7411,,,,,Roxbury,exact,88%
+neighborhood,South Boston,6973,,,,,South Boston / South Boston Waterfront,close,84%
+neighborhood,Jamaica Plain,6249,,,,,Jamaica Plain,exact,94%
+neighborhood,East Boston,5782,,,,,East Boston,exact,100%
+neighborhood,Brighton,5756,,,,,Allston / Brighton,close,87%
+neighborhood,Back Bay,5197,,,,,Back Bay,exact,79%
+neighborhood,North End,3951,,,,,Downtown / Financial District,close,84%
+neighborhood,West Roxbury,3831,,,,,West Roxbury,exact,96%
+neighborhood,Beacon Hill,3715,,,,,Beacon Hill,exact,77%
+neighborhood,Roslindale,3538,,,,,Roslindale,exact,91%
+neighborhood,Allston,3332,,,,,Allston / Brighton,close,86%
+neighborhood,Charlestown,3237,,,,,Charlestown,exact,99%
+neighborhood,Hyde Park,2974,,,,,Hyde Park,exact,96%
+neighborhood,Fenway,2883,,,,,Fenway / Kenmore / Audubon Circle / Longwood,close,67%
+neighborhood,Downtown,2740,,,,,Downtown / Financial District,close,54%
+neighborhood,Mattapan,2329,,,,,Greater Mattapan,close,71%
+neighborhood,Mission Hill,1504,,,,,Mission Hill,exact,88%
+neighborhood,Chinatown,991,,,,,Downtown / Financial District,close,67%
+neighborhood,South Boston Waterfront,960,,,,,South Boston / South Boston Waterfront,close,91%
+neighborhood,West End,730,,,,,Back Bay,approx,"43%; Beacon Hill 29%, Downtown 24%"
+neighborhood,Bay Village,539,,,,,South End,approx,51%; Back Bay 24%
+neighborhood,Longwood,529,,,,,Fenway / Kenmore / Audubon Circle / Longwood,close,57%; name in legacy group
+neighborhood,Boston,372,,,,,Boston,exact,legacy uses the same value
+neighborhood,Leather District,119,,,,,Downtown / Financial District,approx,no precinct data; adjacent to Downtown
