@@ -19,6 +19,42 @@ Boston 311 CKAN API (data.boston.gov) -> Airflow -> GCS raw JSONL -> BigQuery st
 -> serving tables and feature tables -> priority model scores -> Flask dashboard
 -> chatbot (FastAPI) queries BigQuery
 
+## Source schemas
+All downstream code (features, model, dashboard, chatbot) uses the canonical schema = the legacy column names.
+
+| Source | Resource ID | Coverage |
+|---|---|---|
+| Legacy 2025 | 9d7c2214-4709-478a-a2e8-fb2020a5bb94 | Full year, frozen |
+| Legacy 2026 | 1a0b420d-99f1-4887-9851-990b2a5a6e17 | 2026-01-01 to the cutover (~2026-11-10) |
+| NEW SYSTEM | 254adca6-64ab-4c5c-9fc0-a6da622be185 | New CRM, live (date range to confirm) |
+
+Proposed column mapping, new to canonical (VERIFY values before relying on it):
+| Canonical (legacy) | NEW SYSTEM |
+|---|---|
+| case_enquiry_id | case_id |
+| open_dt | open_date |
+| closed_dt | close_date |
+| sla_target_dt | target_close_date |
+| on_time | on_time |
+| case_status | case_status |
+| closure_reason | closure_reason (closure_comments has no legacy equivalent) |
+| reason | case_topic (?) |
+| type | service_name (?) |
+| department | assigned_department (?) |
+| queue | assigned_team (?) |
+| subject | none, derive from department if possible |
+| case_title | none |
+| location | full_address |
+| location_street_name | street_name |
+| location_zipcode | zip_code |
+| source | report_source |
+| pwd_district | public_works_district |
+| neighborhood, city_council_district, fire_district, police_district, ward, precinct, submitted_photo, closed_photo, latitude, longitude | same names |
+| neighborhood_services_district | none |
+| geom_4326 | derive from latitude/longitude |
+
+Category values (reason, type, department) may use a new taxonomy. The priority model is trained on legacy values, so new values must be mapped or the model retrained on both.
+
 ## BigQuery names (original values; set real ones in .env)
 | Purpose | Dataset | Table |
 |---|---|---|
