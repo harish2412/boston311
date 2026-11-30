@@ -25,46 +25,61 @@ All downstream code (features, model, dashboard, chatbot) uses the canonical sch
 | Source | Resource ID | Coverage |
 |---|---|---|
 | Legacy 2025 | 9d7c2214-4709-478a-a2e8-fb2020a5bb94 | Full year, frozen |
-| Legacy 2026 | 1a0b420d-99f1-4887-9851-990b2a5a6e17 | 2026-01-01 to the cutover (~2026-11-10) |
+| Legacy 2026 | 1a0b420d-99f1-4887-9851-990b2a5a6e17 | 2026-01-01 to the final cutover (2026-11-10 16:20) |
 | NEW SYSTEM | 254adca6-64ab-4c5c-9fc0-a6da622be185 | 2025-08-01 to today, live |
 
-Proposed column mapping, new to canonical (VERIFY values before relying on it):
+Column mapping, new to canonical (implemented in `pipelines/src/normalize.py`):
 | Canonical (legacy) | NEW SYSTEM |
 |---|---|
-| case_enquiry_id | case_id |
+| case_enquiry_id | case_id. STRING in both sources (NEW ids look like `BCS-00240446`) |
 | open_dt | open_date |
 | closed_dt | close_date |
 | sla_target_dt | target_close_date |
-| on_time | on_time |
-| case_status | case_status |
+| on_time | on_time (same ONTIME / OVERDUE values) |
+| case_status | case_status: Closed -> Closed; In progress, Create, Submit, Needs Reallocation, Error -> Open (none of these has a close_date) |
 | closure_reason | closure_reason (closure_comments has no legacy equivalent) |
-| reason | case_topic (?) |
-| type | service_name (?) |
-| department | assigned_department (?) |
-| queue | assigned_team (?) |
-| subject | none, derive from department if possible |
-| case_title | none |
-| location | full_address |
-| location_street_name | street_name |
+| type, reason | service_name via the category lookup (case_topic always equals service_name) |
+| subject, department | assigned_department via the category lookup |
+| queue | assigned_team |
+| case_title | none (NULL) |
+| location | full_address (format differs: commas vs double spaces) |
+| location_street_name | street_number + street_name (legacy includes the house number) |
 | location_zipcode | zip_code |
-| source | report_source |
-| pwd_district | public_works_district |
-| neighborhood, city_council_district, fire_district, police_district, ward, precinct, submitted_photo, closed_photo, latitude, longitude | same names |
-| neighborhood_services_district | none |
-| geom_4326 | derive from latitude/longitude |
+| source | report_source (values differ: BOS311 / Call vs legacy app and call names) |
+| pwd_district | public_works_district, numeric values zero padded ("3" -> "03"); subdistricts such as 6A/7B kept as published |
+| ward | ward as "Ward N" |
+| precinct | ward and precinct as "WWPP" (21, 7 -> "2107") |
+| neighborhood | neighborhood via the lookup (legacy groupings) |
+| neighborhood_detail | new column: the NEW neighborhood name as published; NULL for legacy rows |
+| city_council_district, fire_district, police_district, submitted_photo, closed_photo, latitude, longitude | same names (numbers cast to text where legacy stores text) |
+| neighborhood_services_district | none (NULL) |
+| geom_4326 | EWKB hex point (SRID 4326) from latitude/longitude, same encoding as legacy |
+| source_system | new column: `legacy` or `new` |
 
 ### Findings (checked 2026-11-29)
-- Legacy 2026 has 191,730 rows, open_dt 2026-01-01 to 2026-11-10 16:20 (the cutover). No new cases after that.
-- NEW SYSTEM has ~99K rows from 2025-08-01, so it overlaps legacy for Aug 2025 to Nov 2026. Its volume during the overlap is far below legacy, so treat it as a partial pilot, not a complete record.
+- Legacy 2026 has 191,730 rows, open_dt 2026-01-01 to 2026-11-10 16:20:23 (the final cutover). No new cases after that.
+- NEW SYSTEM has ~99K rows from 2025-08-01. It is not a partial pilot: Boston moved whole categories to the new CRM one group at a time, and each category disappears from legacy when it moves. Examples of the last legacy month: Animal Issues 2025-06, Street Lights 2025-10, Trees 2025-10, Park Maintenance 2026-03, Street Cleaning / Sanitation / Highway Maintenance 2026-06, Code Enforcement 2026-08, Signs & Signals 2026-09, parking enforcement 2026-10, Housing / Building / Health 2026-11.
 - Case IDs differ between systems, so cross-source dedup by ID is not possible.
-- **Source rule:** use legacy for open_dt before the cutover, NEW SYSTEM for open_date on or after the cutover. Store the cutover timestamp in config.
-- `case_topic` equals `service_name` in the top categories, so it carries no extra grouping.
+- Both sources store naive Boston local time. Evidence: legacy `closure_reason` text embeds the zone ("Closed date : ... EDT 2026") and matches closed_dt; NEW call volume peaks 8am-4pm like legacy, and times written in NEW closure comments match close_date. No conversion is needed to compare them.
 - NEW `service_name` uses new labels (e.g. "Pothole", "Illegal Parking") that differ from legacy `type` labels. There is no equivalent of the legacy `reason` grouping.
 - NEW `assigned_department` uses full names with codes, e.g. "Public Works Department (PWD)". Legacy has `subject` (full name) and `department` (short code).
+- NEW neighborhoods are finer than legacy (Allston and Brighton separate, North End, Chinatown, Bay Village, ...). Legacy groups them (e.g. "Allston / Brighton", "Downtown / Financial District").
+- The CKAN 2025 resource stores open_dt as text, the 2026 resources as timestamp. CKAN SQL blocks EXTRACT; use `left(open_dt::text, 7)` for months.
+
+### Source rule (per category)
+`pipelines/src/source_rule.py`, seed `pipelines/sql/category_move_dates.csv`.
+- Category = legacy `reason` (NEW rows get it from the category lookup).
+- Each category has a move timestamp derived from the data: the latest legacy open_dt in the last month the category appears in legacy. Trailing months below 2% of the category's busiest month are treated as stragglers and ignored.
+- Legacy rows are kept when open_dt <= move_ts, NEW rows when open_dt > move_ts. Categories with no legacy history ('Other') use the overall cutover, the `*` row = legacy MAX(open_dt), not trimmed.
+- `python -m pipelines.src.source_rule derive` rebuilds the seed; `python -m pipelines.src.source_rule check` counts cases per category per month in both sources and fails if any category-month has both sources over the same time span.
 
 ### Category lookup
-`pipelines/sql/category_lookup` (seed CSV loaded to BigQuery): new service_name -> legacy type, reason; new assigned_department -> legacy subject, department.
-Draft it by comparing value counts from both sources, cover the top categories (~95% of volume), map the rest to 'Other'. Hari reviews before use.
+`pipelines/sql/category_lookup.csv` (seed CSV loaded to BigQuery), reviewed by Hari on 2026-11-29. One row per NEW value, keyed by `source_field`:
+- `service_name` -> legacy `type`, `reason`
+- `assigned_department` -> legacy `subject`, `department`
+- `neighborhood` -> legacy neighborhood grouping (the NEW name is kept in `neighborhood_detail`)
+
+Principle: map to the values legacy data actually recorded, since the model learned those (e.g. Animal Care & Control -> department INFO, the code legacy used for animal cases). Reasons come from each legacy type's most common reason. Neighborhood groupings come from a ward/precinct crosswalk: the legacy grouping with most cases in the same precincts. Service names with no reasonable legacy match map to 'Other' (2.3% of NEW volume). The `match` column (exact / close / approx / none) and `note` record confidence.
 The priority model trains on legacy data as in the original; new-system open cases are scored after passing through the lookup.
 
 ## BigQuery names (original values; set real ones in .env)

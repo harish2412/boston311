@@ -11,13 +11,15 @@ Baseline first. Each phase ends with passing tests and a commit. One phase per w
 
 ## Phase 1. Ingestion pipelines
 Reference: `reference/data_pipelines/`
-NOTE: Boston moved 311 to a new CRM in Nov 2026. The old-schema 2026 resource stops at the cutover; new cases arrive in a separate NEW SYSTEM resource with different column names. See "Source schemas" in docs/ARCHITECTURE.md.
-- [ ] `pipelines/src/fetch_data.py` (CKAN datastore_search_sql, paging) for any resource ID, plus tests
-- [ ] `pipelines/src/normalize.py`: one adapter per source that maps rows to the canonical schema (the original column names), adds a `source_system` column (`legacy` or `new`), derives `geom_4326` from lat/lon, leaves unmappable fields NULL. Unit tests with sample rows from both sources
-- [ ] Draft the category lookup seed (see docs/ARCHITECTURE.md) from value counts of both sources; Hari reviews before it is used
-- [ ] Apply the source rule (legacy before cutover, NEW after) instead of ID dedup; IDs differ between systems
-- [ ] Derive the cutover from MAX(open_dt) of the legacy 2026 resource instead of a fixed time (`B311_CUTOVER_TS` stays as an override), and confirm the time zone of both sources' timestamps before comparing them
-- [ ] In normalize, map NEW SYSTEM case_status values (e.g. "In progress") to the legacy Open/Closed values; list every distinct value first and test the mapping
+NOTE: Boston moved 311 to a new CRM one category group at a time (mid 2025 to the final cutover on 2026-11-10). Each legacy resource stops carrying a category when it moves; new cases arrive in a separate NEW SYSTEM resource with different column names. See "Source schemas" in docs/ARCHITECTURE.md.
+- [x] `pipelines/src/fetch_data.py` (CKAN datastore_search_sql, paging) for any resource ID, plus tests
+- [x] `pipelines/src/normalize.py`: one adapter per source that maps rows to the canonical schema (the original column names), adds `source_system` (`legacy` or `new`) and `neighborhood_detail`, derives `geom_4326` from lat/lon, leaves unmappable fields NULL. Unit tests with sample rows from both sources
+- [x] Category lookup seed `pipelines/sql/category_lookup.csv` (service, department, neighborhood), reviewed by Hari 2026-11-29
+- [x] Per-category move dates derived from legacy data into `pipelines/sql/category_move_dates.csv`, plus a check that counts cases per category per month in both sources and fails on double counting (`python -m pipelines.src.source_rule check`)
+- [ ] Revisit move dates for categories that were split across both systems during their move (e.g. Code Enforcement Jun-Aug 2026), so NEW cases are not dropped
+- [ ] Apply the per-category source rule in the DAGs instead of ID dedup; IDs differ between systems
+- [ ] Replace the fixed `B311_CUTOVER_TS` default in config with the derived overall cutover (the `*` row in the move date seed); the env var stays as an override. Time zones confirmed: both sources are naive Boston local time
+- [x] In normalize, map NEW SYSTEM case_status values (e.g. "In progress") to the legacy Open/Closed values; list every distinct value first and test the mapping
 - [ ] Daily DAG: last 28 days from the NEW SYSTEM resource (and legacy until it stops changing), normalize, GCS JSONL, staging load, MERGE into production
 - [ ] Weekly DAG: full refresh from history + 2026 legacy + NEW SYSTEM, normalized, ROW_NUMBER dedup on case_enquiry_id
 - [ ] Local Airflow in Docker Compose, DAGs run end to end against BigQuery
@@ -50,6 +52,7 @@ Reference: `reference/ml_prioritization_dashboard/`
 
 ## Phase 6. Chatbot backend and frontend
 Reference: `reference/chatbot-backend/`, `reference/chatbot-frontend/`
+NOTE: `case_enquiry_id` is now STRING (NEW SYSTEM ids look like `BCS-00240446`). The original schema prompt (`sql_model/prompt_template.py`) and endpoint test describe it as INTEGER; update them when porting.
 - [ ] Router (topic relevance, procedural vs data query) with Gemini
 - [ ] FAQ retriever
 - [ ] Query parser and FAISS keyword RAG (index built by script, stored in GCS)
@@ -59,6 +62,7 @@ Reference: `reference/chatbot-backend/`, `reference/chatbot-frontend/`
 - [ ] RAG evaluation scripts, HTML frontend
 
 ## Phase 7. sqlcoder fine tune
+NOTE: the original `training_data.jsonl` and trainer notebook describe `case_enquiry_id` as INTEGER in the schema text. Update them to STRING before training, and review any examples that compare it to a number.
 - [ ] QLoRA training script plus SLURM job for Explorer
 - [ ] Adapter pushed to Hugging Face or GCS
 - [ ] Serving decision (Vertex endpoint vs cheaper option), then plug into the SQL interface
