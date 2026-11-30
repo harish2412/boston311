@@ -1,0 +1,9 @@
+# sqlcoder-7b-2 QLoRA fine tuning (runs on Explorer HPC, CUDA GPU).
+# Install torch for the cluster's CUDA version first, then this file.
+transformers>=4.46
+peft>=0.13
+bitsandbytes>=0.44
+accelerate>=1.0
+datasets>=3.0
+trl>=0.12
+sentencepiece>=0.2

@@ -1,0 +1,6 @@
+# Pipeline code (src/) and tests. Airflow itself comes from the Docker image
+# (infra/docker-compose.airflow.yml), so it is not listed here.
+-r ../common/requirements.txt
+requests>=2.32
+pandas>=2.2
+db-dtypes>=1.3

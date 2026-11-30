@@ -1,0 +1,11 @@
+-r ../../common/requirements.txt
+fastapi>=0.115
+uvicorn[standard]>=0.32
+pydantic>=2.9
+google-genai>=1.0
+google-cloud-aiplatform>=1.70
+sentence-transformers>=3.2
+faiss-cpu>=1.9
+numpy>=1.26
+pandas>=2.2
+db-dtypes>=1.3

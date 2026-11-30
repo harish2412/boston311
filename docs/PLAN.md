@@ -3,11 +3,11 @@
 Baseline first. Each phase ends with passing tests and a commit. One phase per working session.
 
 ## Phase 0. Setup
-- [ ] Folder skeleton from the repo layout in docs/ARCHITECTURE.md, empty `__init__.py` files
-- [ ] `common/config.py` reading `.env`, with every table, dataset, bucket, and model name from docs/ARCHITECTURE.md
-- [ ] `requirements.txt` per service, `pytest.ini`, pre-commit with ruff
-- [ ] `infra/setup_gcp.ps1` that creates the GCS bucket and BigQuery datasets (idempotent)
-- [ ] Smoke test: config loads and BigQuery client connects
+- [x] Folder skeleton from the repo layout in docs/ARCHITECTURE.md, empty `__init__.py` files
+- [x] `common/config.py` reading `.env`, with every table, dataset, bucket, and model name from docs/ARCHITECTURE.md
+- [x] `requirements.txt` per service, `pytest.ini`, pre-commit with ruff
+- [x] `infra/setup_gcp.ps1` that creates the GCS bucket and BigQuery datasets (idempotent)
+- [x] Smoke test: config loads and BigQuery client connects
 
 ## Phase 1. Ingestion pipelines
 Reference: `reference/data_pipelines/`
