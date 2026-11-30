@@ -201,23 +201,43 @@ class TestYoyFlags:
     def test_threshold_is_strictly_above_30_percent(self, current, flagged):
         totals = {
             ("Trees", "2025-05"): sr.MonthTotal(legacy=100),
-            ("Trees", "2026-05"): sr.MonthTotal(new=current),
+            ("Trees", "2026-05"): sr.MonthTotal(legacy=30, new=current - 30),
         }
         assert bool(sr.yoy_flags(totals)) is flagged
+
+    def test_single_source_months_not_judged(self):
+        # Snowy winter (legacy only) or a broader NEW category (NEW only):
+        # big jumps, but no cross-system duplicates are possible.
+        totals = {
+            ("Street Cleaning", "2025-01"): sr.MonthTotal(legacy=2909),
+            ("Street Cleaning", "2026-01"): sr.MonthTotal(legacy=8879),
+            ("Animal Issues", "2025-06"): sr.MonthTotal(legacy=211),
+            ("Animal Issues", "2026-06"): sr.MonthTotal(new=792),
+        }
+        assert sr.judged_cells(totals) == []
+        assert sr.yoy_flags(totals) == []
 
     def test_small_or_missing_baseline_skipped(self):
         totals = {
             ("Valet", "2025-06"): sr.MonthTotal(legacy=2),
-            ("Valet", "2026-06"): sr.MonthTotal(legacy=9),
-            ("Trees", "2026-06"): sr.MonthTotal(new=900),  # no 2025-06 row
+            ("Valet", "2026-06"): sr.MonthTotal(legacy=5, new=4),
+            ("Trees", "2026-06"): sr.MonthTotal(legacy=1, new=900),  # no 2025-06 row
         }
         assert sr.yoy_flags(totals) == []
         assert len(sr.yoy_flags(totals, min_baseline=1)) == 1
 
+    def test_judged_cells_returns_baseline(self):
+        totals = {
+            ("Graffiti", "2025-06"): sr.MonthTotal(legacy=210),
+            ("Graffiti", "2026-06"): sr.MonthTotal(legacy=366, new=66),
+        }
+        [(category, month, cell, base)] = sr.judged_cells(totals)
+        assert (category, month, cell.total, base.total) == ("Graffiti", "2026-06", 432, 210)
+
     def test_months_filter(self):
         totals = {
             ("Trees", "2025-05"): sr.MonthTotal(legacy=100),
-            ("Trees", "2026-05"): sr.MonthTotal(new=500),
+            ("Trees", "2026-05"): sr.MonthTotal(legacy=1, new=500),
         }
         assert sr.yoy_flags(totals, months=["2026-06"]) == []
         assert len(sr.yoy_flags(totals, months=["2026-05"])) == 1

@@ -10,9 +10,11 @@ category was changing over, both systems hold different cases (combined
 monthly totals match a normal month), so dropping either side loses real work.
 
 Duplicate guard: if the same cases were ever entered in both systems, the
-combined total for that category would jump. `check` compares each category's
-combined monthly total (legacy + NEW) with the same month a year earlier and
-flags months more than YOY_THRESHOLD above it.
+combined total for that category would jump in a month where both systems
+have cases. `check` compares each such mixed category-month's combined total
+(legacy + NEW) with the same month a year earlier and flags months more than
+YOY_THRESHOLD above it. Single-source months cannot hold cross-system
+duplicates, so they are not judged.
 
 Diagnostics: `derive` records when each category (legacy `reason`) left legacy,
 in `pipelines/sql/category_move_dates.csv`. It is not used to filter rows.
@@ -213,6 +215,11 @@ class MonthTotal:
     def total(self) -> int:
         return self.legacy + self.new
 
+    @property
+    def mixed(self) -> bool:
+        """Both systems have cases, so cross-system duplicates are possible."""
+        return self.legacy > 0 and self.new > 0
+
 
 @dataclass(frozen=True)
 class Flag:
@@ -259,27 +266,41 @@ def category_month_totals(
     return dict(totals)
 
 
+def judged_cells(
+    totals: Mapping[tuple[str, str], MonthTotal],
+    min_baseline: int = MIN_BASELINE_CASES,
+    months: Iterable[str] | None = None,
+) -> list[tuple[str, str, MonthTotal, MonthTotal]]:
+    """(category, month, cell, year-earlier cell) for each category-month the guard judges.
+
+    Judged = both systems have cases that month, and the same month a year
+    earlier has at least `min_baseline` cases. `months` limits which months
+    are considered (default: all).
+    """
+    wanted = set(months) if months is not None else None
+    result = []
+    for (category, month), cell in sorted(totals.items()):
+        if not cell.mixed or (wanted is not None and month not in wanted):
+            continue
+        base = totals.get((category, _year_earlier(month)))
+        if base is None or base.total < min_baseline:
+            continue
+        result.append((category, month, cell, base))
+    return result
+
+
 def yoy_flags(
     totals: Mapping[tuple[str, str], MonthTotal],
     threshold: float = YOY_THRESHOLD,
     min_baseline: int = MIN_BASELINE_CASES,
     months: Iterable[str] | None = None,
 ) -> list[Flag]:
-    """Category-months whose combined total is more than `threshold` above a year earlier.
-
-    `months` limits which months are judged (default: every month with a baseline).
-    """
-    wanted = set(months) if months is not None else None
-    flags = []
-    for (category, month), cell in sorted(totals.items()):
-        if wanted is not None and month not in wanted:
-            continue
-        base = totals.get((category, _year_earlier(month)))
-        if base is None or base.total < min_baseline:
-            continue
-        if cell.total > base.total * (1 + threshold):
-            flags.append(Flag(category, month, cell.legacy, cell.new, base.total))
-    return flags
+    """Judged category-months whose combined total is more than `threshold` above a year earlier."""
+    return [
+        Flag(category, month, cell.legacy, cell.new, base.total)
+        for category, month, cell, base in judged_cells(totals, min_baseline, months)
+        if cell.total > base.total * (1 + threshold)
+    ]
 
 
 def format_flags(flags: Sequence[Flag]) -> str:
@@ -344,20 +365,18 @@ def cmd_check(args: argparse.Namespace) -> int:
     # partial, so judge only complete months up to the previous one.
     current = datetime.now().strftime("%Y-%m")
     months = sorted({m for _, m in totals if m < current})
+    judged = judged_cells(totals, args.min_baseline, months)
     flags = yoy_flags(totals, args.threshold, args.min_baseline, months)
-
-    judged = sum(
-        1
-        for (c, m) in totals
-        if m in months
-        and (base := totals.get((c, _year_earlier(m)))) is not None
-        and base.total >= args.min_baseline
+    print(
+        f"rows: {len(records)}  mixed category-months judged: {len(judged)}  flagged: {len(flags)}"
     )
-    print(f"rows: {len(records)}  category-months judged: {judged}  flagged: {len(flags)}")
     if flags:
         print(format_flags(flags))
         return 1
-    print(f"No category-month more than {args.threshold:.0%} above the same month a year earlier.")
+    print(
+        f"No mixed category-month more than {args.threshold:.0%} above "
+        "the same month a year earlier."
+    )
     return 0
 
 
