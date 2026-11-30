@@ -249,3 +249,81 @@ class TestYoyFlags:
     def test_format_flags(self):
         text = sr.format_flags([sr.Flag("Trees", "2026-05", 0, 500, 100)])
         assert "Trees" in text and "+400%" in text
+
+
+class TestGuardReview:
+    TOTALS = {
+        # mixed, flagged (+106%)
+        ("Graffiti", "2025-06"): sr.MonthTotal(legacy=210),
+        ("Graffiti", "2026-06"): sr.MonthTotal(legacy=366, new=66),
+        # mixed, flagged (+100%)
+        ("Pothole", "2025-06"): sr.MonthTotal(legacy=100),
+        ("Pothole", "2026-06"): sr.MonthTotal(legacy=100, new=100),
+        # single-system, flagged (+275%) -> warning only
+        ("Animal Issues", "2025-06"): sr.MonthTotal(legacy=211),
+        ("Animal Issues", "2026-06"): sr.MonthTotal(new=792),
+        # mixed, within threshold
+        ("Code Enforcement", "2025-07"): sr.MonthTotal(legacy=3545),
+        ("Code Enforcement", "2026-07"): sr.MonthTotal(legacy=338, new=3028),
+    }
+
+    def test_unreviewed_flag_fails(self):
+        result = sr.evaluate_guard(self.TOTALS, reviewed={("Graffiti", "2026-06")})
+        assert result.judged == 3
+        assert [(f.category, f.month) for f in result.flags] == [
+            ("Graffiti", "2026-06"),
+            ("Pothole", "2026-06"),
+        ]
+        assert [(f.category, f.month) for f in result.unreviewed] == [("Pothole", "2026-06")]
+        assert not result.passed
+
+    def test_all_reviewed_passes_and_still_reports_flags(self):
+        reviewed = {("Graffiti", "2026-06"), ("Pothole", "2026-06")}
+        result = sr.evaluate_guard(self.TOTALS, reviewed)
+        assert result.passed
+        assert len(result.flags) == 2
+
+    def test_single_system_jumps_are_warnings_only(self):
+        result = sr.evaluate_guard(self.TOTALS, reviewed=set(self.TOTALS))
+        assert [(f.category, f.month) for f in result.warnings] == [("Animal Issues", "2026-06")]
+        assert result.passed
+
+    def test_warnings_alone_never_fail(self):
+        totals = {
+            ("Animal Issues", "2025-06"): sr.MonthTotal(legacy=211),
+            ("Animal Issues", "2026-06"): sr.MonthTotal(new=792),
+        }
+        result = sr.evaluate_guard(totals, reviewed=set())
+        assert result.passed and len(result.warnings) == 1 and result.flags == []
+
+    def test_single_system_cells(self):
+        cells = sr.judged_cells(self.TOTALS, mixed=False)
+        assert [(c, m) for c, m, _, _ in cells] == [("Animal Issues", "2026-06")]
+
+    def test_format_flags_status_column(self):
+        flags = sr.evaluate_guard(self.TOTALS, reviewed={("Graffiti", "2026-06")}).flags
+        text = sr.format_flags(flags, reviewed={("Graffiti", "2026-06")})
+        graffiti, pothole = text.splitlines()[1:]
+        assert graffiti.endswith("reviewed")
+        assert pothole.endswith("NEW")
+        assert "status" not in sr.format_flags(flags)
+
+    def test_load_reviewed(self, tmp_path):
+        path = tmp_path / "reviewed.csv"
+        path.write_text(
+            'category,month,reviewed_date,note\nGraffiti,2026-06,2026-11-29,"reviewed, x"\n',
+            encoding="utf-8",
+        )
+        assert sr.load_reviewed(path) == {("Graffiti", "2026-06")}
+
+
+def test_committed_reviewed_file():
+    with open(sr.REVIEWED_PATH, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert tuple(rows[0]) == sr.REVIEWED_COLUMNS
+    assert len(rows) == 8
+    for row in rows:
+        assert row["note"] == "reviewed, not duplicates"
+        datetime.strptime(row["month"], "%Y-%m")
+        datetime.strptime(row["reviewed_date"], "%Y-%m-%d")
+    assert len(sr.load_reviewed()) == len(rows)

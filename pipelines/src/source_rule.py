@@ -13,8 +13,10 @@ Duplicate guard: if the same cases were ever entered in both systems, the
 combined total for that category would jump in a month where both systems
 have cases. `check` compares each such mixed category-month's combined total
 (legacy + NEW) with the same month a year earlier and flags months more than
-YOY_THRESHOLD above it. Single-source months cannot hold cross-system
-duplicates, so they are not judged.
+YOY_THRESHOLD above it. Flags already checked by hand are listed in
+`pipelines/sql/guard_reviewed.csv`; they are still printed, but only a flag
+missing from that file fails the check. Single-source months cannot hold
+cross-system duplicates, so their jumps are printed as warnings and never fail.
 
 Diagnostics: `derive` records when each category (legacy `reason`) left legacy,
 in `pipelines/sql/category_move_dates.csv`. It is not used to filter rows.
@@ -50,6 +52,8 @@ from pipelines.src.normalize import (
 logger = get_logger(__name__)
 
 MOVE_DATES_PATH = REPO_ROOT / "pipelines" / "sql" / "category_move_dates.csv"
+REVIEWED_PATH = REPO_ROOT / "pipelines" / "sql" / "guard_reviewed.csv"
+REVIEWED_COLUMNS = ("category", "month", "reviewed_date", "note")
 DEFAULT_CATEGORY = "*"
 MIN_SHARE_OF_PEAK = 0.02
 SEED_COLUMNS = (
@@ -270,17 +274,19 @@ def judged_cells(
     totals: Mapping[tuple[str, str], MonthTotal],
     min_baseline: int = MIN_BASELINE_CASES,
     months: Iterable[str] | None = None,
+    mixed: bool = True,
 ) -> list[tuple[str, str, MonthTotal, MonthTotal]]:
     """(category, month, cell, year-earlier cell) for each category-month the guard judges.
 
-    Judged = both systems have cases that month, and the same month a year
-    earlier has at least `min_baseline` cases. `months` limits which months
-    are considered (default: all).
+    Judged = the month is mixed (both systems have cases) when `mixed` is True,
+    or single-system when False, and the same month a year earlier has at
+    least `min_baseline` cases. `months` limits which months are considered
+    (default: all).
     """
     wanted = set(months) if months is not None else None
     result = []
     for (category, month), cell in sorted(totals.items()):
-        if not cell.mixed or (wanted is not None and month not in wanted):
+        if cell.mixed is not mixed or (wanted is not None and month not in wanted):
             continue
         base = totals.get((category, _year_earlier(month)))
         if base is None or base.total < min_baseline:
@@ -294,25 +300,67 @@ def yoy_flags(
     threshold: float = YOY_THRESHOLD,
     min_baseline: int = MIN_BASELINE_CASES,
     months: Iterable[str] | None = None,
+    mixed: bool = True,
 ) -> list[Flag]:
     """Judged category-months whose combined total is more than `threshold` above a year earlier."""
     return [
         Flag(category, month, cell.legacy, cell.new, base.total)
-        for category, month, cell, base in judged_cells(totals, min_baseline, months)
+        for category, month, cell, base in judged_cells(totals, min_baseline, months, mixed)
         if cell.total > base.total * (1 + threshold)
     ]
 
 
-def format_flags(flags: Sequence[Flag]) -> str:
-    lines = [
+def load_reviewed(path: str | Path = REVIEWED_PATH) -> set[tuple[str, str]]:
+    """(category, month) pairs already checked by hand and found not to be duplicates."""
+    with open(path, newline="", encoding="utf-8") as f:
+        return {(row["category"], row["month"]) for row in csv.DictReader(f)}
+
+
+@dataclass(frozen=True)
+class GuardResult:
+    judged: int
+    flags: list[Flag]  # mixed months above the threshold
+    unreviewed: list[Flag]  # flags not in the reviewed file: these fail the check
+    warnings: list[Flag]  # single-system months above the threshold: never fail
+
+    @property
+    def passed(self) -> bool:
+        return not self.unreviewed
+
+
+def evaluate_guard(
+    totals: Mapping[tuple[str, str], MonthTotal],
+    reviewed: set[tuple[str, str]],
+    threshold: float = YOY_THRESHOLD,
+    min_baseline: int = MIN_BASELINE_CASES,
+    months: Iterable[str] | None = None,
+) -> GuardResult:
+    months = list(months) if months is not None else None
+    flags = yoy_flags(totals, threshold, min_baseline, months, mixed=True)
+    return GuardResult(
+        judged=len(judged_cells(totals, min_baseline, months, mixed=True)),
+        flags=flags,
+        unreviewed=[f for f in flags if (f.category, f.month) not in reviewed],
+        warnings=yoy_flags(totals, threshold, min_baseline, months, mixed=False),
+    )
+
+
+def format_flags(flags: Sequence[Flag], reviewed: set[tuple[str, str]] | None = None) -> str:
+    """Table of flags; with `reviewed`, adds a status column (reviewed / NEW)."""
+    status = reviewed is not None
+    header = (
         f"{'category':40} {'month':7} {'legacy':>7} {'new':>7} {'total':>7} "
         f"{'yr_ago':>7} {'change':>7}"
-    ]
+    )
+    lines = [header + ("  status" if status else "")]
     for f in flags:
-        lines.append(
+        line = (
             f"{f.category[:40]:40} {f.month:7} {f.legacy:7d} {f.new:7d} {f.total:7d} "
             f"{f.baseline:7d} {f.change:+7.0%}"
         )
+        if status:
+            line += "  reviewed" if (f.category, f.month) in reviewed else "  NEW"
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -365,18 +413,30 @@ def cmd_check(args: argparse.Namespace) -> int:
     # partial, so judge only complete months up to the previous one.
     current = datetime.now().strftime("%Y-%m")
     months = sorted({m for _, m in totals if m < current})
-    judged = judged_cells(totals, args.min_baseline, months)
-    flags = yoy_flags(totals, args.threshold, args.min_baseline, months)
+    reviewed = load_reviewed(args.reviewed)
+    result = evaluate_guard(totals, reviewed, args.threshold, args.min_baseline, months)
+
     print(
-        f"rows: {len(records)}  mixed category-months judged: {len(judged)}  flagged: {len(flags)}"
+        f"rows: {len(records)}  mixed category-months judged: {result.judged}  "
+        f"flagged: {len(result.flags)}  not reviewed: {len(result.unreviewed)}"
     )
-    if flags:
-        print(format_flags(flags))
+    if result.flags:
+        print(f"\nMixed months more than {args.threshold:.0%} above a year earlier:")
+        print(format_flags(result.flags, reviewed))
+    if result.warnings:
+        print(
+            f"\nWARNING: {len(result.warnings)} single-system months more than "
+            f"{args.threshold:.0%} above a year earlier (demand or mapping changes, "
+            "cannot be cross-system duplicates):"
+        )
+        print(format_flags(result.warnings))
+    if not result.passed:
+        print(
+            f"\nFAIL: {len(result.unreviewed)} flagged mixed months are not in {args.reviewed}. "
+            "Check them for cases entered in both systems, then add them to that file."
+        )
         return 1
-    print(
-        f"No mixed category-month more than {args.threshold:.0%} above "
-        "the same month a year earlier."
-    )
+    print("\nPASS: every flagged mixed month has been reviewed.")
     return 0
 
 
@@ -389,6 +449,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     check.add_argument("--since", default="2025-01-01", help="earliest open date to fetch")
     check.add_argument("--threshold", type=float, default=YOY_THRESHOLD)
     check.add_argument("--min-baseline", type=int, default=MIN_BASELINE_CASES)
+    check.add_argument("--reviewed", type=Path, default=REVIEWED_PATH)
     check.set_defaults(func=cmd_check)
 
     derive = sub.add_parser("derive", help="rebuild the move date diagnostics from legacy data")
