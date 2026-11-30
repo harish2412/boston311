@@ -15,10 +15,9 @@ NOTE: Boston moved 311 to a new CRM one category group at a time (mid 2025 to th
 - [x] `pipelines/src/fetch_data.py` (CKAN datastore_search_sql, paging) for any resource ID, plus tests
 - [x] `pipelines/src/normalize.py`: one adapter per source that maps rows to the canonical schema (the original column names), adds `source_system` (`legacy` or `new`) and `neighborhood_detail`, derives `geom_4326` from lat/lon, leaves unmappable fields NULL. Unit tests with sample rows from both sources
 - [x] Category lookup seed `pipelines/sql/category_lookup.csv` (service, department, neighborhood), reviewed by Hari 2026-11-29
-- [x] Per-category move dates derived from legacy data into `pipelines/sql/category_move_dates.csv`, plus a check that counts cases per category per month in both sources and fails on double counting (`python -m pipelines.src.source_rule check`)
-- [ ] Revisit move dates for categories that were split across both systems during their move (e.g. Code Enforcement Jun-Aug 2026), so NEW cases are not dropped
-- [ ] Apply the per-category source rule in the DAGs instead of ID dedup; IDs differ between systems
-- [ ] Replace the fixed `B311_CUTOVER_TS` default in config with the derived overall cutover (the `*` row in the move date seed); the env var stays as an override. Time zones confirmed: both sources are naive Boston local time
+- [x] Source rule: union of legacy and NEW (drop nothing; IDs never collide). Duplicate guard `python -m pipelines.src.source_rule check` flags category-months more than 30% above the same month a year earlier. Move dates per category kept as diagnostics in `pipelines/sql/category_move_dates.csv`. Time zones confirmed: both sources are naive Boston local time
+- [ ] Run the duplicate guard in the weekly DAG and alert on flags
+- [ ] `B311_CUTOVER_TS` is no longer used to filter rows; decide whether the daily DAG still needs it (to stop polling legacy) or drop it from config
 - [x] In normalize, map NEW SYSTEM case_status values (e.g. "In progress") to the legacy Open/Closed values; list every distinct value first and test the mapping
 - [ ] Daily DAG: last 28 days from the NEW SYSTEM resource (and legacy until it stops changing), normalize, GCS JSONL, staging load, MERGE into production
 - [ ] Weekly DAG: full refresh from history + 2026 legacy + NEW SYSTEM, normalized, ROW_NUMBER dedup on case_enquiry_id

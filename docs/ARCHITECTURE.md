@@ -66,12 +66,15 @@ Column mapping, new to canonical (implemented in `pipelines/src/normalize.py`):
 - NEW neighborhoods are finer than legacy (Allston and Brighton separate, North End, Chinatown, Bay Village, ...). Legacy groups them (e.g. "Allston / Brighton", "Downtown / Financial District").
 - The CKAN 2025 resource stores open_dt as text, the 2026 resources as timestamp. CKAN SQL blocks EXTRACT; use `left(open_dt::text, 7)` for months.
 
-### Source rule (per category)
-`pipelines/src/source_rule.py`, seed `pipelines/sql/category_move_dates.csv`.
-- Category = legacy `reason` (NEW rows get it from the category lookup).
-- Each category has a move timestamp derived from the data: the latest legacy open_dt in the last month the category appears in legacy. Trailing months below 2% of the category's busiest month are treated as stragglers and ignored.
-- Legacy rows are kept when open_dt <= move_ts, NEW rows when open_dt > move_ts. Categories with no legacy history ('Other') use the overall cutover, the `*` row = legacy MAX(open_dt), not trimmed.
-- `python -m pipelines.src.source_rule derive` rebuilds the seed; `python -m pipelines.src.source_rule check` counts cases per category per month in both sources and fails if any category-month has both sources over the same time span.
+### Source rule: union
+`pipelines/src/source_rule.py`.
+- Keep every legacy row and every NEW row; drop nothing. Case IDs never collide (numeric vs `BCS-...`), so the union needs no dedup across sources.
+- Why: in the months a category was changing over, both systems hold different cases. Example: Code Enforcement July 2026 has 338 legacy + 3,028 NEW cases, and the combined 3,366 matches a normal month. A cutoff rule (legacy before the move, NEW after) dropped about 11,400 real NEW cases.
+- Category = legacy `reason` (NEW rows get it from the category lookup); used by the guard below and by features.
+
+**Duplicate guard.** `python -m pipelines.src.source_rule check` fetches both sources from 2025-01-01, normalizes them, and compares each category's combined monthly total (legacy + NEW) with the same month a year earlier. A month more than 30% above its year-earlier total is flagged and the command exits 1. Months whose year-earlier total is under 50 cases are skipped (small categories swing more than 30% on their own), and the current partial month is not judged. A flag means the category needs a look for cases entered in both systems; it is not proof of duplicates (demand can also rise, e.g. a snowy winter).
+
+**Move date diagnostics.** `python -m pipelines.src.source_rule derive` writes `pipelines/sql/category_move_dates.csv`: for each category, the last month it appears in legacy and the latest legacy open_dt in that month (trailing months below 2% of the category's busiest month are noted as stragglers). The `*` row is the overall cutover, legacy MAX(open_dt). These are for reference only and do not filter rows.
 
 ### Category lookup
 `pipelines/sql/category_lookup.csv` (seed CSV loaded to BigQuery), reviewed by Hari on 2026-11-29. One row per NEW value, keyed by `source_field`:
