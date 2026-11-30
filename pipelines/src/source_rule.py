@@ -1,25 +1,24 @@
-"""Per-category source rule: which system is the record of truth for a case.
+"""Source rule (union) and the duplicate guard.
 
 Boston moved 311 categories to the new CRM one group at a time (animal cases in
 mid 2025, street lights and trees in late 2025, parks in early 2026, and so on
 until the final cutover on 2026-11-10). Case IDs differ between the systems, so
-cases cannot be deduplicated by ID. Instead each category (legacy `reason`) gets
-a move timestamp:
+cases cannot be deduplicated by ID.
 
-    legacy rows   kept when open_dt <= move_ts
-    NEW rows      kept when open_dt >  move_ts
+Source rule: union. Every legacy row and every NEW row is kept. In the months a
+category was changing over, both systems hold different cases (combined
+monthly totals match a normal month), so dropping either side loses real work.
 
-move_ts is derived from the data: the latest legacy open_dt in the last month
-the category appears in legacy. Trailing months with only a handful of
-straggler cases (below MIN_SHARE_OF_PEAK of the category's busiest month) are
-ignored so one late legacy entry cannot hide months of NEW data. Categories
-that never appear in legacy (e.g. 'Other') use the overall legacy cutover
-(MAX(open_dt) across legacy, no trimming), stored as category '*'.
+Duplicate guard: if the same cases were ever entered in both systems, the
+combined total for that category would jump. `check` compares each category's
+combined monthly total (legacy + NEW) with the same month a year earlier and
+flags months more than YOY_THRESHOLD above it.
 
-The derived values live in the seed `pipelines/sql/category_move_dates.csv`.
+Diagnostics: `derive` records when each category (legacy `reason`) left legacy,
+in `pipelines/sql/category_move_dates.csv`. It is not used to filter rows.
 
-    python -m pipelines.src.source_rule derive   # rebuild the seed from CKAN
-    python -m pipelines.src.source_rule check    # per category/month counts, both sources
+    python -m pipelines.src.source_rule check    # duplicate guard, both sources
+    python -m pipelines.src.source_rule derive   # rebuild the move date diagnostics
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ import argparse
 import csv
 import sys
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -60,7 +59,17 @@ SEED_COLUMNS = (
     "trimmed_cases",
 )
 
-Record = dict[str, Any]
+# Duplicate guard: flag a category-month whose combined total is more than 30%
+# above the same month a year earlier. Baselines under MIN_BASELINE_CASES are
+# skipped, since small categories swing by more than 30% on their own.
+YOY_THRESHOLD = 0.30
+MIN_BASELINE_CASES = 50
+NO_CATEGORY = "(none)"
+
+
+# --------------------------------------------------------------------------- #
+# Move date diagnostics
+# --------------------------------------------------------------------------- #
 
 
 @dataclass(frozen=True)
@@ -94,11 +103,6 @@ class MoveDates:
         return self.by_category.get(category, self.default)
 
 
-# --------------------------------------------------------------------------- #
-# Deriving move dates
-# --------------------------------------------------------------------------- #
-
-
 def _move_date(category: str, months: Sequence[MonthCount], min_share: float) -> MoveDate:
     by_month: dict[str, list[MonthCount]] = defaultdict(list)
     for mc in months:
@@ -121,7 +125,12 @@ def _move_date(category: str, months: Sequence[MonthCount], min_share: float) ->
 def derive_move_dates(
     counts: Iterable[MonthCount], min_share_of_peak: float = MIN_SHARE_OF_PEAK
 ) -> list[MoveDate]:
-    """One MoveDate per legacy category, plus '*' for the overall cutover."""
+    """When each category left legacy, plus '*' for the overall cutover.
+
+    A category's move is the latest legacy open_dt in the last month it appears
+    in legacy; trailing months below min_share_of_peak of its busiest month are
+    treated as stragglers. The overall cutover is the plain legacy MAX(open_dt).
+    """
     counts = list(counts)
     if not counts:
         raise ValueError("No legacy month counts to derive move dates from")
@@ -130,8 +139,6 @@ def derive_move_dates(
         if mc.category is not None:
             by_category[mc.category].append(mc)
 
-    # The overall cutover is the plain legacy MAX(open_dt): no straggler trimming,
-    # since the final weeks before the cutover are low volume but genuine.
     result = [_move_date(DEFAULT_CATEGORY, counts, 0.0)]
     for category in sorted(by_category):
         result.append(_move_date(category, by_category[category], min_share_of_peak))
@@ -156,11 +163,6 @@ def fetch_legacy_month_counts(resource_ids: Sequence[str]) -> list[MonthCount]:
             n, mx = merged.get(key, (0, datetime.min))
             merged[key] = (n + int(row["n"]), max(mx, datetime.fromisoformat(ts)))
     return [MonthCount(c, m, n, mx) for (c, m), (n, mx) in merged.items()]
-
-
-# --------------------------------------------------------------------------- #
-# Seed file
-# --------------------------------------------------------------------------- #
 
 
 def write_move_dates(path: str | Path, move_dates: Iterable[MoveDate]) -> None:
@@ -196,109 +198,99 @@ def load_move_dates(path: str | Path = MOVE_DATES_PATH) -> MoveDates:
 
 
 # --------------------------------------------------------------------------- #
-# Applying the rule
-# --------------------------------------------------------------------------- #
-
-
-def _open_dt(record: Mapping[str, Any]) -> datetime | None:
-    value = record.get("open_dt")
-    return datetime.fromisoformat(value) if value else None
-
-
-def keep_record(record: Mapping[str, Any], move_dates: MoveDates) -> bool:
-    """True if this canonical record comes from the system of record for its category."""
-    opened = _open_dt(record)
-    if opened is None:
-        return True  # cannot place it in time; nothing to compare against
-    cut = move_dates.move_ts(record.get("reason"))
-    source = record.get("source_system")
-    if source == SOURCE_LEGACY:
-        return opened <= cut
-    if source == SOURCE_NEW:
-        return opened > cut
-    raise ValueError(f"Unknown source_system {source!r}")
-
-
-def apply_source_rule(
-    records: Iterable[Mapping[str, Any]], move_dates: MoveDates
-) -> Iterator[Mapping[str, Any]]:
-    for record in records:
-        if keep_record(record, move_dates):
-            yield record
-
-
-# --------------------------------------------------------------------------- #
-# Double counting check
+# Duplicate guard
 # --------------------------------------------------------------------------- #
 
 
 @dataclass
-class Cell:
-    """Counts for one category in one month, before and after the rule."""
+class MonthTotal:
+    """Cases for one category in one month, by source."""
 
-    legacy_raw: int = 0
-    new_raw: int = 0
-    legacy_kept: int = 0
-    new_kept: int = 0
-    legacy_kept_last: datetime | None = None
-    new_kept_first: datetime | None = None
+    legacy: int = 0
+    new: int = 0
 
     @property
-    def total_kept(self) -> int:
-        return self.legacy_kept + self.new_kept
+    def total(self) -> int:
+        return self.legacy + self.new
+
+
+@dataclass(frozen=True)
+class Flag:
+    category: str
+    month: str
+    legacy: int
+    new: int
+    baseline: int
 
     @property
-    def double_counted(self) -> bool:
-        """Both sources kept cases for the same category over overlapping time."""
-        if not (self.legacy_kept and self.new_kept):
-            return False
-        return self.legacy_kept_last >= self.new_kept_first
+    def total(self) -> int:
+        return self.legacy + self.new
+
+    @property
+    def change(self) -> float:
+        return self.total / self.baseline - 1
 
 
-def category_month_table(
-    records: Iterable[Mapping[str, Any]], move_dates: MoveDates
-) -> dict[tuple[str, str], Cell]:
-    """(category, YYYY-MM) -> Cell, from canonical records of both sources."""
-    table: dict[tuple[str, str], Cell] = defaultdict(Cell)
+def _year_earlier(month: str) -> str:
+    year, mm = month.split("-")
+    return f"{int(year) - 1:04d}-{mm}"
+
+
+def category_month_totals(
+    records: Iterable[Mapping[str, Any]],
+) -> dict[tuple[str, str], MonthTotal]:
+    """(category, YYYY-MM) -> MonthTotal, from canonical records of both sources.
+
+    Category is the legacy `reason`; NEW rows get it from the category lookup.
+    """
+    totals: dict[tuple[str, str], MonthTotal] = defaultdict(MonthTotal)
     for rec in records:
-        opened = _open_dt(rec)
-        if opened is None:
+        open_dt = rec.get("open_dt")
+        if not open_dt:
             continue
-        category = rec.get("reason") or "(none)"
-        cell = table[(category, opened.strftime("%Y-%m"))]
-        kept = keep_record(rec, move_dates)
-        if rec["source_system"] == SOURCE_LEGACY:
-            cell.legacy_raw += 1
-            if kept:
-                cell.legacy_kept += 1
-                if cell.legacy_kept_last is None or opened > cell.legacy_kept_last:
-                    cell.legacy_kept_last = opened
+        key = (rec.get("reason") or NO_CATEGORY, open_dt[:7])
+        source = rec.get("source_system")
+        if source == SOURCE_LEGACY:
+            totals[key].legacy += 1
+        elif source == SOURCE_NEW:
+            totals[key].new += 1
         else:
-            cell.new_raw += 1
-            if kept:
-                cell.new_kept += 1
-                if cell.new_kept_first is None or opened < cell.new_kept_first:
-                    cell.new_kept_first = opened
-    return dict(table)
+            raise ValueError(f"Unknown source_system {source!r}")
+    return dict(totals)
 
 
-def find_double_counting(table: Mapping[tuple[str, str], Cell]) -> list[tuple[str, str]]:
-    return sorted(key for key, cell in table.items() if cell.double_counted)
+def yoy_flags(
+    totals: Mapping[tuple[str, str], MonthTotal],
+    threshold: float = YOY_THRESHOLD,
+    min_baseline: int = MIN_BASELINE_CASES,
+    months: Iterable[str] | None = None,
+) -> list[Flag]:
+    """Category-months whose combined total is more than `threshold` above a year earlier.
 
-
-def format_table(table: Mapping[tuple[str, str], Cell], only_overlap: bool = True) -> str:
-    """Text report. By default only months where both sources had raw cases."""
-    lines = [
-        f"{'category':40} {'month':7} {'leg_raw':>7} {'new_raw':>7} "
-        f"{'leg_kept':>8} {'new_kept':>8} {'total':>6}  double"
-    ]
-    for (category, month), c in sorted(table.items()):
-        if only_overlap and not (c.legacy_raw and c.new_raw):
+    `months` limits which months are judged (default: every month with a baseline).
+    """
+    wanted = set(months) if months is not None else None
+    flags = []
+    for (category, month), cell in sorted(totals.items()):
+        if wanted is not None and month not in wanted:
             continue
+        base = totals.get((category, _year_earlier(month)))
+        if base is None or base.total < min_baseline:
+            continue
+        if cell.total > base.total * (1 + threshold):
+            flags.append(Flag(category, month, cell.legacy, cell.new, base.total))
+    return flags
+
+
+def format_flags(flags: Sequence[Flag]) -> str:
+    lines = [
+        f"{'category':40} {'month':7} {'legacy':>7} {'new':>7} {'total':>7} "
+        f"{'yr_ago':>7} {'change':>7}"
+    ]
+    for f in flags:
         lines.append(
-            f"{category[:40]:40} {month:7} {c.legacy_raw:7d} {c.new_raw:7d} "
-            f"{c.legacy_kept:8d} {c.new_kept:8d} {c.total_kept:6d}  "
-            f"{'YES' if c.double_counted else 'no'}"
+            f"{f.category[:40]:40} {f.month:7} {f.legacy:7d} {f.new:7d} {f.total:7d} "
+            f"{f.baseline:7d} {f.change:+7.0%}"
         )
     return "\n".join(lines)
 
@@ -332,7 +324,6 @@ def cmd_derive(args: argparse.Namespace) -> int:
 
 def cmd_check(args: argparse.Namespace) -> int:
     settings = get_settings().sources
-    move_dates = load_move_dates(args.move_dates)
     lookup = load_category_lookup(args.lookup)
     since = args.since
 
@@ -341,23 +332,32 @@ def cmd_check(args: argparse.Namespace) -> int:
         f"open_date >= '{since}'",
         columns=["open_date", "service_name"],
     )
-    records: list[Record] = list(normalize_records(new_rows, SOURCE_NEW, lookup))
+    records = list(normalize_records(new_rows, SOURCE_NEW, lookup))
     for rid in _legacy_resource_ids():
         legacy_rows = fetch_data.iter_records(
             rid, f"open_dt >= '{since}'", columns=["open_dt", "reason"]
         )
         records.extend(normalize_records(legacy_rows, SOURCE_LEGACY))
 
-    table = category_month_table(records, move_dates)
-    print(format_table(table, only_overlap=not args.all))
-    dropped_legacy = sum(c.legacy_raw - c.legacy_kept for c in table.values())
-    dropped_new = sum(c.new_raw - c.new_kept for c in table.values())
-    print(f"\nrows: {len(records)}  dropped legacy: {dropped_legacy}  dropped new: {dropped_new}")
-    doubles = find_double_counting(table)
-    if doubles:
-        print(f"DOUBLE COUNTING in {len(doubles)} category-months: {doubles}")
+    totals = category_month_totals(records)
+    # Months after the first year of data have a baseline; the current month is
+    # partial, so judge only complete months up to the previous one.
+    current = datetime.now().strftime("%Y-%m")
+    months = sorted({m for _, m in totals if m < current})
+    flags = yoy_flags(totals, args.threshold, args.min_baseline, months)
+
+    judged = sum(
+        1
+        for (c, m) in totals
+        if m in months
+        and (base := totals.get((c, _year_earlier(m)))) is not None
+        and base.total >= args.min_baseline
+    )
+    print(f"rows: {len(records)}  category-months judged: {judged}  flagged: {len(flags)}")
+    if flags:
+        print(format_flags(flags))
         return 1
-    print("No double counting: every category-month has one source per time span.")
+    print(f"No category-month more than {args.threshold:.0%} above the same month a year earlier.")
     return 0
 
 
@@ -365,17 +365,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
-    derive = sub.add_parser("derive", help="rebuild the move date seed from legacy data")
+    check = sub.add_parser("check", help="duplicate guard: combined totals vs a year earlier")
+    check.add_argument("--lookup", type=Path, default=CATEGORY_LOOKUP_PATH)
+    check.add_argument("--since", default="2025-01-01", help="earliest open date to fetch")
+    check.add_argument("--threshold", type=float, default=YOY_THRESHOLD)
+    check.add_argument("--min-baseline", type=int, default=MIN_BASELINE_CASES)
+    check.set_defaults(func=cmd_check)
+
+    derive = sub.add_parser("derive", help="rebuild the move date diagnostics from legacy data")
     derive.add_argument("--out", type=Path, default=MOVE_DATES_PATH)
     derive.add_argument("--min-share", type=float, default=MIN_SHARE_OF_PEAK)
     derive.set_defaults(func=cmd_derive)
-
-    check = sub.add_parser("check", help="count cases per category per month, both sources")
-    check.add_argument("--move-dates", type=Path, default=MOVE_DATES_PATH)
-    check.add_argument("--lookup", type=Path, default=CATEGORY_LOOKUP_PATH)
-    check.add_argument("--since", default="2025-07-01", help="earliest open date to fetch")
-    check.add_argument("--all", action="store_true", help="show every month, not only overlaps")
-    check.set_defaults(func=cmd_check)
 
     args = parser.parse_args(argv)
     return args.func(args)

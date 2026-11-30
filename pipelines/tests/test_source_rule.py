@@ -26,14 +26,6 @@ COUNTS = [
 ]
 
 
-@pytest.fixture
-def move_dates():
-    return sr.MoveDates(
-        by_category={"Trees": T("2025-10-31T09:06:04"), "Housing": T("2026-11-10T16:20:23.88")},
-        default=T("2026-11-10T16:20:23.88"),
-    )
-
-
 def _rec(source, reason, open_dt):
     return {"source_system": source, "reason": reason, "open_dt": open_dt}
 
@@ -143,100 +135,97 @@ def test_committed_seed_loads():
     assert all(ts <= loaded.default for ts in loaded.by_category.values())
 
 
+# Duplicate guard
 # --------------------------------------------------------------------------- #
-# Applying the rule
-# --------------------------------------------------------------------------- #
 
 
-class TestKeepRecord:
-    @pytest.mark.parametrize(
-        "source,open_dt,kept",
-        [
-            ("legacy", "2025-10-20T00:00:00", True),
-            ("legacy", "2025-10-31T09:06:04", True),  # boundary belongs to legacy
-            ("legacy", "2026-02-03T08:00:00", False),  # straggler after the move
-            ("new", "2025-10-31T09:06:04", False),
-            ("new", "2025-10-31T09:06:05", True),
-            ("new", "2025-09-01T00:00:00", False),  # NEW before the move
-        ],
-    )
-    def test_trees(self, move_dates, source, open_dt, kept):
-        assert sr.keep_record(_rec(source, "Trees", open_dt), move_dates) is kept
+def _recs(source, reason, month, n):
+    return [_rec(source, reason, f"{month}-15T10:00:00")] * n
 
-    def test_unknown_category_uses_default(self, move_dates):
-        assert sr.keep_record(_rec("new", "Other", "2026-11-10T16:20:24"), move_dates)
-        assert not sr.keep_record(_rec("new", "Other", "2026-11-10T16:00:00"), move_dates)
-        assert not sr.keep_record(_rec("new", None, "2026-11-01T00:00:00"), move_dates)
 
-    def test_missing_open_dt_kept(self, move_dates):
-        assert sr.keep_record(_rec("new", "Trees", None), move_dates)
+class TestCategoryMonthTotals:
+    def test_counts_both_sources(self):
+        records = (
+            _recs("legacy", "Code Enforcement", "2026-07", 3)
+            + _recs("new", "Code Enforcement", "2026-07", 5)
+            + _recs("new", None, "2026-07", 2)
+            + [_rec("new", "Code Enforcement", None)]
+        )
+        totals = sr.category_month_totals(records)
+        cell = totals[("Code Enforcement", "2026-07")]
+        assert (cell.legacy, cell.new, cell.total) == (3, 5, 8)
+        assert totals[(sr.NO_CATEGORY, "2026-07")].new == 2
+        assert len(totals) == 2  # row without open_dt skipped
 
-    def test_bad_source_raises(self, move_dates):
+    def test_bad_source_raises(self):
         with pytest.raises(ValueError):
-            sr.keep_record(_rec("crm", "Trees", "2025-01-01T00:00:00"), move_dates)
+            sr.category_month_totals([_rec("crm", "Trees", "2026-01-01T00:00:00")])
 
-    def test_apply_source_rule_filters(self, move_dates):
-        records = [
-            _rec("legacy", "Trees", "2025-10-01T00:00:00"),
-            _rec("new", "Trees", "2025-10-01T00:00:00"),
-            _rec("new", "Trees", "2025-11-01T00:00:00"),
-        ]
-        kept = list(sr.apply_source_rule(records, move_dates))
-        assert kept == [records[0], records[2]]
-
-    def test_works_on_normalized_records(self, move_dates):
+    def test_works_on_normalized_records(self):
         lookup = nz.CategoryLookup(services={"Pruning Request": ("Tree Maint", "Trees")})
         new = nz.normalize_new(
-            {"_id": 1, "service_name": "Pruning Request", "open_date": "2025-10-15T10:00:00"},
+            {"_id": 1, "service_name": "Pruning Request", "open_date": "2026-10-15T10:00:00"},
             lookup,
         )
         legacy = nz.normalize_legacy({"_id": 1, "reason": "Trees", "open_dt": "2025-10-15"})
-        assert not sr.keep_record(new, move_dates)
-        assert sr.keep_record(legacy, move_dates)
+        totals = sr.category_month_totals([new, legacy])
+        assert totals[("Trees", "2026-10")].new == 1
+        assert totals[("Trees", "2025-10")].legacy == 1
 
 
-# --------------------------------------------------------------------------- #
-# Double counting check
-# --------------------------------------------------------------------------- #
+class TestYoyFlags:
+    def test_changeover_month_with_union_is_not_flagged(self):
+        # Legacy and NEW split the work: combined total in line with last year.
+        totals = {
+            ("Code Enforcement", "2025-07"): sr.MonthTotal(legacy=3545),
+            ("Code Enforcement", "2026-07"): sr.MonthTotal(legacy=338, new=3028),
+        }
+        assert sr.yoy_flags(totals) == []
 
+    def test_duplicates_are_flagged(self):
+        # Same cases in both systems: combined total doubles.
+        totals = {
+            ("Code Enforcement", "2025-07"): sr.MonthTotal(legacy=3000),
+            ("Code Enforcement", "2026-07"): sr.MonthTotal(legacy=3000, new=2900),
+        }
+        [flag] = sr.yoy_flags(totals)
+        assert (flag.category, flag.month, flag.total, flag.baseline) == (
+            "Code Enforcement",
+            "2026-07",
+            5900,
+            3000,
+        )
+        assert flag.change == pytest.approx(5900 / 3000 - 1)
 
-class TestCategoryMonthTable:
-    RECORDS = [
-        _rec("legacy", "Trees", "2025-10-02T00:00:00"),
-        _rec("legacy", "Trees", "2025-10-30T00:00:00"),
-        _rec("new", "Trees", "2025-10-15T00:00:00"),  # before move: dropped
-        _rec("new", "Trees", "2025-10-31T12:00:00"),  # after move: kept
-        _rec("new", "Trees", "2025-11-03T00:00:00"),
-        _rec("legacy", "Trees", "2026-02-03T08:00:00"),  # straggler: dropped
-        _rec("legacy", None, "2025-10-03T00:00:00"),
-    ]
+    @pytest.mark.parametrize("current,flagged", [(130, False), (131, True)])
+    def test_threshold_is_strictly_above_30_percent(self, current, flagged):
+        totals = {
+            ("Trees", "2025-05"): sr.MonthTotal(legacy=100),
+            ("Trees", "2026-05"): sr.MonthTotal(new=current),
+        }
+        assert bool(sr.yoy_flags(totals)) is flagged
 
-    def test_counts(self, move_dates):
-        table = sr.category_month_table(self.RECORDS, move_dates)
-        oct_ = table[("Trees", "2025-10")]
-        assert (oct_.legacy_raw, oct_.new_raw) == (2, 2)
-        assert (oct_.legacy_kept, oct_.new_kept) == (2, 1)
-        assert oct_.total_kept == 3
-        assert table[("Trees", "2026-02")].legacy_kept == 0
-        assert table[("(none)", "2025-10")].legacy_kept == 1
+    def test_small_or_missing_baseline_skipped(self):
+        totals = {
+            ("Valet", "2025-06"): sr.MonthTotal(legacy=2),
+            ("Valet", "2026-06"): sr.MonthTotal(legacy=9),
+            ("Trees", "2026-06"): sr.MonthTotal(new=900),  # no 2025-06 row
+        }
+        assert sr.yoy_flags(totals) == []
+        assert len(sr.yoy_flags(totals, min_baseline=1)) == 1
 
-    def test_rule_leaves_no_double_counting(self, move_dates):
-        table = sr.category_month_table(self.RECORDS, move_dates)
-        assert sr.find_double_counting(table) == []
+    def test_months_filter(self):
+        totals = {
+            ("Trees", "2025-05"): sr.MonthTotal(legacy=100),
+            ("Trees", "2026-05"): sr.MonthTotal(new=500),
+        }
+        assert sr.yoy_flags(totals, months=["2026-06"]) == []
+        assert len(sr.yoy_flags(totals, months=["2026-05"])) == 1
 
-    def test_detects_double_counting_when_both_sources_kept(self, move_dates):
-        # Without the rule (keep everything) both systems cover the same span.
-        records = [
-            _rec("legacy", "Trees", "2025-10-20T00:00:00"),
-            _rec("new", "Trees", "2025-10-10T00:00:00"),
-        ]
-        with patch.object(sr, "keep_record", return_value=True):
-            table = sr.category_month_table(records, move_dates)
-        assert sr.find_double_counting(table) == [("Trees", "2025-10")]
+    def test_year_earlier(self):
+        assert sr._year_earlier("2026-01") == "2025-01"
+        assert sr._year_earlier("2026-12") == "2025-12"
 
-    def test_format_table_only_overlap(self, move_dates):
-        table = sr.category_month_table(self.RECORDS, move_dates)
-        text = sr.format_table(table)
-        assert "2025-10" in text
-        assert "2025-11" not in text
-        assert "2025-11" in sr.format_table(table, only_overlap=False)
+    def test_format_flags(self):
+        text = sr.format_flags([sr.Flag("Trees", "2026-05", 0, 500, 100)])
+        assert "Trees" in text and "+400%" in text
