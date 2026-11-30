@@ -1,23 +1,15 @@
+import os
 from datetime import datetime
 
 import pytest
 
 from common import config as cfg
 
-B311_VARS = [
-    "B311_PROJECT_ID",
-    "B311_GCS_BUCKET",
-    "B311_DATASET",
-    "B311_CUTOVER_TS",
-    "B311_PAGE_SIZE",
-    "B311_ALERT_TO",
-    "B311_TABLE_PRODUCTION",
-]
-
 
 @pytest.fixture
 def clean_env(monkeypatch):
-    for name in B311_VARS:
+    # Drop every B311_* var so values from a real .env (loaded by other tests) can't leak in.
+    for name in [n for n in os.environ if n.startswith("B311_")]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("B311_PROJECT_ID", "test-project")
     return monkeypatch
@@ -58,7 +50,7 @@ def test_defaults_match_original_names(clean_env):
 
 def test_sources(clean_env):
     src = cfg.load_settings(env_file=None).sources
-    assert src.legacy_2025_resource_id == "9d7c2214-4709-478a-a2e8-fb2020a5bb94"
+    assert src.history_resource_ids == ("9d7c2214-4709-478a-a2e8-fb2020a5bb94",)
     assert src.legacy_2026_resource_id == "1a0b420d-99f1-4887-9851-990b2a5a6e17"
     assert src.new_system_resource_id == "254adca6-64ab-4c5c-9fc0-a6da622be185"
     assert src.cutover_ts == datetime(2026, 11, 10, 16, 20)
@@ -71,8 +63,10 @@ def test_env_overrides(clean_env):
     clean_env.setenv("B311_TABLE_PRODUCTION", "requests")
     clean_env.setenv("B311_PAGE_SIZE", "100")
     clean_env.setenv("B311_ALERT_TO", "a@example.com, b@example.com")
+    clean_env.setenv("B311_HISTORY_RESOURCE_IDS", "id-2024, id-2025,")
 
     s = cfg.load_settings(env_file=None)
+    assert s.sources.history_resource_ids == ("id-2024", "id-2025")
     assert s.storage.bucket == "my-bucket"
     assert s.storage.uri("raw/x.jsonl") == "gs://my-bucket/raw/x.jsonl"
     assert s.tables.production_fqn == "test-project.boston311.requests"

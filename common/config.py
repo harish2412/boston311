@@ -60,6 +60,14 @@ def _env_float(name: str, default: float) -> float:
         raise ConfigError(f"{name} must be a number, got {raw!r}") from exc
 
 
+def _env_list(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """Comma separated value -> tuple of non-empty, stripped items."""
+    raw = _env(name)
+    if raw is None:
+        return default
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
 def _default_project() -> str | None:
     """Fall back to the project attached to Application Default Credentials."""
     for name in ("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT"):
@@ -84,7 +92,8 @@ class Sources:
     """Boston 311 CKAN resources (data.boston.gov)."""
 
     ckan_sql_url: str
-    legacy_2025_resource_id: str
+    # Frozen legacy-schema years used for full refreshes and backfill (2025 by default).
+    history_resource_ids: tuple[str, ...]
     legacy_2026_resource_id: str
     new_system_resource_id: str
     # Source rule: legacy rows with open_dt before this timestamp,
@@ -253,8 +262,8 @@ def load_settings(env_file: Path | None = ENV_FILE, *, override: bool = False) -
         ckan_sql_url=_env(
             "B311_CKAN_SQL_URL", "https://data.boston.gov/api/3/action/datastore_search_sql"
         ),
-        legacy_2025_resource_id=_env(
-            "B311_LEGACY_2025_RESOURCE_ID", "9d7c2214-4709-478a-a2e8-fb2020a5bb94"
+        history_resource_ids=_env_list(
+            "B311_HISTORY_RESOURCE_IDS", ("9d7c2214-4709-478a-a2e8-fb2020a5bb94",)
         ),
         legacy_2026_resource_id=_env(
             "B311_LEGACY_2026_RESOURCE_ID", "1a0b420d-99f1-4887-9851-990b2a5a6e17"
@@ -334,9 +343,7 @@ def load_settings(env_file: Path | None = ENV_FILE, *, override: bool = False) -
         sqlcoder_endpoint_id=_env("B311_SQLCODER_ENDPOINT_ID"),
     )
 
-    alert_to = tuple(
-        addr.strip() for addr in (_env("B311_ALERT_TO", "") or "").split(",") if addr.strip()
-    )
+    alert_to = _env_list("B311_ALERT_TO")
 
     return Settings(
         project_id=project_id,

@@ -16,6 +16,8 @@ NOTE: Boston moved 311 to a new CRM in Nov 2026. The old-schema 2026 resource st
 - [ ] `pipelines/src/normalize.py`: one adapter per source that maps rows to the canonical schema (the original column names), adds a `source_system` column (`legacy` or `new`), derives `geom_4326` from lat/lon, leaves unmappable fields NULL. Unit tests with sample rows from both sources
 - [ ] Draft the category lookup seed (see docs/ARCHITECTURE.md) from value counts of both sources; Hari reviews before it is used
 - [ ] Apply the source rule (legacy before cutover, NEW after) instead of ID dedup; IDs differ between systems
+- [ ] Derive the cutover from MAX(open_dt) of the legacy 2026 resource instead of a fixed time (`B311_CUTOVER_TS` stays as an override), and confirm the time zone of both sources' timestamps before comparing them
+- [ ] In normalize, map NEW SYSTEM case_status values (e.g. "In progress") to the legacy Open/Closed values; list every distinct value first and test the mapping
 - [ ] Daily DAG: last 28 days from the NEW SYSTEM resource (and legacy until it stops changing), normalize, GCS JSONL, staging load, MERGE into production
 - [ ] Weekly DAG: full refresh from history + 2026 legacy + NEW SYSTEM, normalized, ROW_NUMBER dedup on case_enquiry_id
 - [ ] Local Airflow in Docker Compose, DAGs run end to end against BigQuery
