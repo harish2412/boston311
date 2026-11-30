@@ -26,7 +26,7 @@ All downstream code (features, model, dashboard, chatbot) uses the canonical sch
 |---|---|---|
 | Legacy 2025 | 9d7c2214-4709-478a-a2e8-fb2020a5bb94 | Full year, frozen |
 | Legacy 2026 | 1a0b420d-99f1-4887-9851-990b2a5a6e17 | 2026-01-01 to the cutover (~2026-11-10) |
-| NEW SYSTEM | 254adca6-64ab-4c5c-9fc0-a6da622be185 | New CRM, live (date range to confirm) |
+| NEW SYSTEM | 254adca6-64ab-4c5c-9fc0-a6da622be185 | 2025-08-01 to today, live |
 
 Proposed column mapping, new to canonical (VERIFY values before relying on it):
 | Canonical (legacy) | NEW SYSTEM |
@@ -53,7 +53,19 @@ Proposed column mapping, new to canonical (VERIFY values before relying on it):
 | neighborhood_services_district | none |
 | geom_4326 | derive from latitude/longitude |
 
-Category values (reason, type, department) may use a new taxonomy. The priority model is trained on legacy values, so new values must be mapped or the model retrained on both.
+### Findings (checked 2026-11-29)
+- Legacy 2026 has 191,730 rows, open_dt 2026-01-01 to 2026-11-10 16:20 (the cutover). No new cases after that.
+- NEW SYSTEM has ~99K rows from 2025-08-01, so it overlaps legacy for Aug 2025 to Nov 2026. Its volume during the overlap is far below legacy, so treat it as a partial pilot, not a complete record.
+- Case IDs differ between systems, so cross-source dedup by ID is not possible.
+- **Source rule:** use legacy for open_dt before the cutover, NEW SYSTEM for open_date on or after the cutover. Store the cutover timestamp in config.
+- `case_topic` equals `service_name` in the top categories, so it carries no extra grouping.
+- NEW `service_name` uses new labels (e.g. "Pothole", "Illegal Parking") that differ from legacy `type` labels. There is no equivalent of the legacy `reason` grouping.
+- NEW `assigned_department` uses full names with codes, e.g. "Public Works Department (PWD)". Legacy has `subject` (full name) and `department` (short code).
+
+### Category lookup
+`pipelines/sql/category_lookup` (seed CSV loaded to BigQuery): new service_name -> legacy type, reason; new assigned_department -> legacy subject, department.
+Draft it by comparing value counts from both sources, cover the top categories (~95% of volume), map the rest to 'Other'. Hari reviews before use.
+The priority model trains on legacy data as in the original; new-system open cases are scored after passing through the lookup.
 
 ## BigQuery names (original values; set real ones in .env)
 | Purpose | Dataset | Table |

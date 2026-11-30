@@ -14,8 +14,8 @@ Reference: `reference/data_pipelines/`
 NOTE: Boston moved 311 to a new CRM in Nov 2026. The old-schema 2026 resource stops at the cutover; new cases arrive in a separate NEW SYSTEM resource with different column names. See "Source schemas" in docs/ARCHITECTURE.md.
 - [ ] `pipelines/src/fetch_data.py` (CKAN datastore_search_sql, paging) for any resource ID, plus tests
 - [ ] `pipelines/src/normalize.py`: one adapter per source that maps rows to the canonical schema (the original column names), adds a `source_system` column (`legacy` or `new`), derives `geom_4326` from lat/lon, leaves unmappable fields NULL. Unit tests with sample rows from both sources
-- [ ] Check category values (reason/type/department vs case_topic/service_name/assigned_department) and build a lookup table for values that changed. Ask Hari before guessing mappings
-- [ ] Dedup across sources if the same case appears in both
+- [ ] Draft the category lookup seed (see docs/ARCHITECTURE.md) from value counts of both sources; Hari reviews before it is used
+- [ ] Apply the source rule (legacy before cutover, NEW after) instead of ID dedup; IDs differ between systems
 - [ ] Daily DAG: last 28 days from the NEW SYSTEM resource (and legacy until it stops changing), normalize, GCS JSONL, staging load, MERGE into production
 - [ ] Weekly DAG: full refresh from history + 2026 legacy + NEW SYSTEM, normalized, ROW_NUMBER dedup on case_enquiry_id
 - [ ] Local Airflow in Docker Compose, DAGs run end to end against BigQuery
