@@ -1,6 +1,6 @@
 # Airflow 3 image with the pipeline requirements installed.
 # Built by infra/docker-compose.airflow.yml (build context = repo root).
-# Code is not copied in: compose mounts common/, pipelines/ and the DAGs read only.
+# Code is not copied in. Compose mounts common/, pipelines/ and the DAGs read only.
 ARG AIRFLOW_VERSION=3.3.1
 ARG PYTHON_VERSION=3.11
 FROM apache/airflow:${AIRFLOW_VERSION}-python${PYTHON_VERSION}

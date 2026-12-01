@@ -1,18 +1,9 @@
-"""Email alerts for pipeline runs.
+"""Email alerts for pipeline runs, sent to B311_ALERT_TO.
 
-DAGs use `on_dag_success` and `on_dag_failure` as DAG level callbacks; other
-code calls `send_email` directly (the weekly duplicate guard does).
-
-Recipients come from B311_ALERT_TO (comma separated, via common/config.py).
-SMTP settings are read here from the environment so the password never
-appears in `python -m common.config` output:
-
-    MONITOR_SMTP_HOST   default smtp.gmail.com
-    MONITOR_SMTP_PORT   default 587 (STARTTLS); 465 uses SSL
-    MONITOR_SMTP_USER   sender address and login
-    MONITOR_SMTP_PASS   password (a Gmail app password)
-
-Sending never raises: a broken mail setup is logged and must not fail a DAG.
+SMTP settings (MONITOR_SMTP_HOST, _PORT, _USER, _PASS) are read here rather
+than in common/config.py, so the password never shows in `python -m common.config`.
+Port 465 uses SSL, any other port STARTTLS. Sending never raises, because a
+broken mail setup must not fail a DAG.
 """
 
 from __future__ import annotations
@@ -69,11 +60,11 @@ def send_email(
     """Send an HTML email. Returns True if it was sent, False otherwise."""
     to = list(to) if to is not None else recipients()
     if not to:
-        logger.warning("No alert recipients (B311_ALERT_TO is empty); not sending %r", subject)
+        logger.warning("No alert recipients (B311_ALERT_TO is empty), not sending %r", subject)
         return False
     smtp = smtp or smtp_settings()
     if not smtp.user or not smtp.password:
-        logger.warning("MONITOR_SMTP_USER or MONITOR_SMTP_PASS not set; not sending %r", subject)
+        logger.warning("MONITOR_SMTP_USER or MONITOR_SMTP_PASS not set, not sending %r", subject)
         return False
 
     msg = MIMEMultipart("alternative")
@@ -98,11 +89,6 @@ def send_email(
         return False
     logger.info("Email %r sent to %s", subject, to)
     return True
-
-
-# --------------------------------------------------------------------------- #
-# DAG callbacks
-# --------------------------------------------------------------------------- #
 
 
 def _dag_id(context: Mapping[str, Any]) -> str:
@@ -136,6 +122,7 @@ def failure_message(context: Mapping[str, Any]) -> tuple[str, str]:
     dag_run = context.get("dag_run")
     ti = context.get("ti")
     log_url = getattr(ti, "log_url", "") if ti else ""
+    # DAG level callbacks get a `reason` and often no `ti` or `exception`.
     exc = context.get("exception") or context.get("reason") or ""
     parts = [
         "<h3>DAG Failed</h3>",

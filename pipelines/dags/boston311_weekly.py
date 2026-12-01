@@ -1,17 +1,12 @@
 """Weekly full refresh of production from every source, plus the duplicate guard.
 
-create_target_if_missing >> fetch_weekly_data >> check_nonempty
-check_nonempty >> upload_to_gcs >> load_to_bq_staging >> overwrite_to_target
-check_nonempty >> duplicate_guard
-[overwrite_to_target, duplicate_guard] >> cleanup_local_file
-
 The guard reads the same local file. Flags missing from
-pipelines/sql/guard_reviewed.csv send an alert email and fail the guard task;
-the load does not wait for it, since the union rule keeps every row anyway.
+pipelines/sql/guard_reviewed.csv send an alert email and fail the guard task.
+The load does not wait for it, since the union rule keeps every row anyway.
 
-cleanup_local_file deletes the /tmp file whatever happened upstream. It is a
-teardown task, so a failed upstream task still marks the run failed (a plain
-all_done leaf would let the run show success).
+cleanup_local_file is a teardown task, so it deletes the /tmp file whatever
+happened upstream and a failed upstream task still marks the run failed. A
+plain all_done leaf would let the run show success.
 """
 
 from datetime import datetime, timedelta
@@ -68,7 +63,7 @@ with DAG(
         task_id="check_nonempty",
         python_callable=dag_utils.file_has_rows,
         op_kwargs={"path": LOCAL_PATH},
-        # Skip only the load chain and guard; the cleanup task keeps its own trigger rule.
+        # Skip only the load chain and guard. The cleanup task keeps its own trigger rule.
         ignore_downstream_trigger_rules=False,
     )
 
@@ -105,11 +100,11 @@ with DAG(
         },
         project_id=settings.project_id,
         location=settings.bq_location,
-        # One slot shared with the daily merge: never write production at once.
+        # Shares one slot with the daily merge, so the two never write production at once.
         pool=dag_utils.PRODUCTION_POOL,
     )
 
-    # No retry: the result would not change, and a retry would email twice.
+    # No retry. The result would not change, and a retry would email twice.
     duplicate_guard = PythonOperator(
         task_id="duplicate_guard",
         python_callable=dag_utils.check_duplicates,
@@ -117,8 +112,8 @@ with DAG(
         retries=0,
     )
 
-    # as_teardown() below sets trigger_rule to all_done_setup_success, which
-    # with no setup task acts as all_done: it runs after failures and skips too.
+    # as_teardown() below sets trigger_rule to all_done_setup_success, which acts
+    # as all_done when there is no setup task. It runs after failures and skips too.
     cleanup_local_file = PythonOperator(
         task_id="cleanup_local_file",
         python_callable=dag_utils.remove_local_file,

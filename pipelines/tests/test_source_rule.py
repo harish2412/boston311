@@ -14,8 +14,8 @@ def _mc(category, month, cases, max_ts):
     return sr.MonthCount(category, month, cases, T(max_ts))
 
 
-# Trees: busy through Oct 2025, one straggler in Feb 2026.
-# Housing: still in legacy at the overall cutover.
+# Trees is busy through Oct 2025 with one straggler in Feb 2026. Housing is
+# still in legacy at the overall cutover.
 COUNTS = [
     _mc("Trees", "2025-09", 840, "2025-09-30T17:00:00"),
     _mc("Trees", "2025-10", 631, "2025-10-31T09:06:04"),
@@ -28,11 +28,6 @@ COUNTS = [
 
 def _rec(source, reason, open_dt):
     return {"source_system": source, "reason": reason, "open_dt": open_dt}
-
-
-# --------------------------------------------------------------------------- #
-# Deriving move dates
-# --------------------------------------------------------------------------- #
 
 
 class TestDerive:
@@ -98,11 +93,6 @@ class TestDerive:
         assert "left(open_dt::text, 7)" in run.call_args_list[0][0][0]
 
 
-# --------------------------------------------------------------------------- #
-# Seed round trip
-# --------------------------------------------------------------------------- #
-
-
 def test_seed_round_trip(tmp_path):
     path = tmp_path / "moves.csv"
     sr.write_move_dates(path, sr.derive_move_dates(COUNTS))
@@ -133,10 +123,6 @@ def test_committed_seed_loads():
     loaded = sr.load_move_dates()
     assert loaded.by_category
     assert all(ts <= loaded.default for ts in loaded.by_category.values())
-
-
-# Duplicate guard
-# --------------------------------------------------------------------------- #
 
 
 def _recs(source, reason, month, n):
@@ -175,7 +161,7 @@ class TestCategoryMonthTotals:
 
 class TestYoyFlags:
     def test_changeover_month_with_union_is_not_flagged(self):
-        # Legacy and NEW split the work: combined total in line with last year.
+        # Legacy and NEW split the work, so the combined total matches last year.
         totals = {
             ("Code Enforcement", "2025-07"): sr.MonthTotal(legacy=3545),
             ("Code Enforcement", "2026-07"): sr.MonthTotal(legacy=338, new=3028),
@@ -183,7 +169,7 @@ class TestYoyFlags:
         assert sr.yoy_flags(totals) == []
 
     def test_duplicates_are_flagged(self):
-        # Same cases in both systems: combined total doubles.
+        # The same cases in both systems double the combined total.
         totals = {
             ("Code Enforcement", "2025-07"): sr.MonthTotal(legacy=3000),
             ("Code Enforcement", "2026-07"): sr.MonthTotal(legacy=3000, new=2900),
@@ -206,7 +192,7 @@ class TestYoyFlags:
         assert bool(sr.yoy_flags(totals)) is flagged
 
     def test_single_source_months_not_judged(self):
-        # Snowy winter (legacy only) or a broader NEW category (NEW only):
+        # A snowy winter (legacy only) or a broader NEW category (NEW only) gives
         # big jumps, but no cross-system duplicates are possible.
         totals = {
             ("Street Cleaning", "2025-01"): sr.MonthTotal(legacy=2909),

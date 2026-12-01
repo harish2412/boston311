@@ -1,14 +1,7 @@
-"""Read rows from a Boston 311 CKAN datastore resource.
+"""Read rows from any Boston 311 CKAN datastore resource.
 
-Works for any resource ID (legacy history years, legacy 2026, NEW SYSTEM).
-Paging is keyset based on the CKAN `_id` column: each page asks for
-`_id > last_id ORDER BY _id LIMIT page_size`, so pages stay stable even while
-the resource is being appended to.
-
-Typical use:
-    from pipelines.src.fetch_data import iter_records
-    for row in iter_records(resource_id, "open_date >= '2026-11-01'"):
-        ...
+Pages are keyed on `_id` (`_id > last_id ORDER BY _id`) rather than OFFSET, so
+they stay stable while the city appends to the resource.
 """
 
 from __future__ import annotations
@@ -56,7 +49,7 @@ def _do_request(sql: str, *, url: str | None = None, timeout: int | None = None)
 
 
 def run_sql(sql: str) -> list[Record]:
-    """Run an arbitrary read-only CKAN SQL statement and return its records."""
+    """Run a read-only CKAN SQL statement and return its records."""
     return _do_request(sql).get("records", [])
 
 
@@ -75,7 +68,7 @@ def build_window_sql(
     limit: int,
     columns: Sequence[str] | None = None,
 ) -> str:
-    """SQL for one page: optional filter, keyset on `_id`, ordered, limited."""
+    """SQL for one page, with the optional filter and the `_id` keyset."""
     clauses = []
     if where_sql and where_sql.strip() and where_sql.strip() != "1=1":
         clauses.append(f"({where_sql})")
@@ -123,7 +116,9 @@ def iter_pages(
 
         ids = [r["_id"] for r in records if isinstance(r.get("_id"), int)]
         if not ids:
-            raise RuntimeError(f"Page from {resource_id} has no integer _id; cannot page further")
+            raise RuntimeError(
+                f"Page from {resource_id} has no integer _id, so paging cannot go on"
+            )
         next_id = max(ids)
         if next_id <= last_id:
             raise RuntimeError(f"_id did not advance past {last_id} for {resource_id}")

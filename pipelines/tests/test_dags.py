@@ -1,7 +1,6 @@
-"""DAG files import cleanly and have the expected tasks.
+"""DAG files import cleanly with the expected tasks.
 
-Needs Airflow, which is not in the root dev environment; this runs inside the
-Airflow image and is skipped elsewhere.
+Needs Airflow, so it runs in the Airflow image and is skipped elsewhere.
 """
 
 import pytest

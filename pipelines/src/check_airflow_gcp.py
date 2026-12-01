@@ -1,15 +1,12 @@
-"""Check that Airflow can reach GCP the way the DAG tasks do.
+"""Check that Airflow tasks can reach GCP the way the DAGs do.
 
-Run inside an Airflow container (needs Airflow, so not in the root venv):
+It needs Airflow, so run it inside a container, not the root venv. It checks the
+ADC file, the google_cloud_default connection (a project and no key file), the
+provider hook's project and a token refresh (no billable call), and exits 1 at
+the first failure.
 
     docker compose --env-file .env -f infra/docker-compose.airflow.yml \
         exec airflow-scheduler python -m pipelines.src.check_airflow_gcp
-
-Checks, in order, and exits 1 at the first failure:
-  1. GOOGLE_APPLICATION_CREDENTIALS points at a readable ADC file
-  2. the google_cloud_default connection resolves, with a project and no key file
-  3. the Google provider hook gets credentials and the expected project
-  4. those credentials can fetch an access token (no billable API call)
 """
 
 from __future__ import annotations
@@ -59,7 +56,7 @@ def main() -> int:
     if project != expected_project:
         return _fail(f"{CONN_ID} project is {project!r}, expected {expected_project!r}")
     if key_set:
-        return _fail(f"{CONN_ID} sets {key_set}; it should use ADC")
+        return _fail(f"{CONN_ID} sets {key_set}, but it should use ADC")
     _ok(f"{CONN_ID}: conn_type google_cloud_platform, project {project}, no key file")
 
     from airflow.providers.google.common.hooks.base_google import GoogleBaseHook

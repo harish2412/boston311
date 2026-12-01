@@ -1,28 +1,26 @@
 """Source rule (union) and the duplicate guard.
 
-Boston moved 311 categories to the new CRM one group at a time (animal cases in
-mid 2025, street lights and trees in late 2025, parks in early 2026, and so on
-until the final cutover on 2026-11-10). Case IDs differ between the systems, so
-cases cannot be deduplicated by ID.
+Boston moved 311 categories to the new CRM one group at a time, from animal
+cases in mid 2025 to the final cutover on 2026-11-10. Case IDs differ between
+the systems, so cases cannot be deduplicated by ID.
 
-Source rule: union. Every legacy row and every NEW row is kept. In the months a
-category was changing over, both systems hold different cases (combined
-monthly totals match a normal month), so dropping either side loses real work.
+The source rule is a union. Every legacy row and every NEW row is kept. While a
+category was moving, the two systems held different cases (combined monthly
+totals match a normal month), so dropping either side would lose real work.
 
-Duplicate guard: if the same cases were ever entered in both systems, the
-combined total for that category would jump in a month where both systems
-have cases. `check` compares each such mixed category-month's combined total
-(legacy + NEW) with the same month a year earlier and flags months more than
-YOY_THRESHOLD above it. Flags already checked by hand are listed in
-`pipelines/sql/guard_reviewed.csv`; they are still printed, but only a flag
-missing from that file fails the check. Single-source months cannot hold
-cross-system duplicates, so their jumps are printed as warnings and never fail.
+The duplicate guard looks for the jump that cases entered in both systems would
+cause. `check` compares each mixed category-month (both systems have cases)
+with the same month a year earlier and flags it when the combined total is
+more than YOY_THRESHOLD above. Flags in `pipelines/sql/guard_reviewed.csv` were
+checked by hand. They are still printed, but only an unlisted flag fails the
+check. Single-system months cannot hold cross-system duplicates, so their jumps
+are only warnings.
 
-Diagnostics: `derive` records when each category (legacy `reason`) left legacy,
-in `pipelines/sql/category_move_dates.csv`. It is not used to filter rows.
+`derive` writes `pipelines/sql/category_move_dates.csv`, the month each category
+(legacy `reason`) left legacy. It is a diagnostic and filters nothing.
 
-    python -m pipelines.src.source_rule check    # duplicate guard, both sources
-    python -m pipelines.src.source_rule derive   # rebuild the move date diagnostics
+    python -m pipelines.src.source_rule check
+    python -m pipelines.src.source_rule derive
 """
 
 from __future__ import annotations
@@ -65,17 +63,11 @@ SEED_COLUMNS = (
     "trimmed_cases",
 )
 
-# Duplicate guard: flag a category-month whose combined total is more than 30%
-# above the same month a year earlier. Baselines under MIN_BASELINE_CASES are
-# skipped, since small categories swing by more than 30% on their own.
+# Baselines under MIN_BASELINE_CASES are skipped, since small categories swing
+# by more than 30% on their own.
 YOY_THRESHOLD = 0.30
 MIN_BASELINE_CASES = 50
 NO_CATEGORY = "(none)"
-
-
-# --------------------------------------------------------------------------- #
-# Move date diagnostics
-# --------------------------------------------------------------------------- #
 
 
 @dataclass(frozen=True)
@@ -134,7 +126,7 @@ def derive_move_dates(
     """When each category left legacy, plus '*' for the overall cutover.
 
     A category's move is the latest legacy open_dt in the last month it appears
-    in legacy; trailing months below min_share_of_peak of its busiest month are
+    in legacy. Trailing months below min_share_of_peak of its busiest month are
     treated as stragglers. The overall cutover is the plain legacy MAX(open_dt).
     """
     counts = list(counts)
@@ -203,11 +195,6 @@ def load_move_dates(path: str | Path = MOVE_DATES_PATH) -> MoveDates:
     return MoveDates(by_category=by_category, default=default)
 
 
-# --------------------------------------------------------------------------- #
-# Duplicate guard
-# --------------------------------------------------------------------------- #
-
-
 @dataclass
 class MonthTotal:
     """Cases for one category in one month, by source."""
@@ -252,7 +239,7 @@ def category_month_totals(
 ) -> dict[tuple[str, str], MonthTotal]:
     """(category, YYYY-MM) -> MonthTotal, from canonical records of both sources.
 
-    Category is the legacy `reason`; NEW rows get it from the category lookup.
+    Category is the legacy `reason`. NEW rows get it from the category lookup.
     """
     totals: dict[tuple[str, str], MonthTotal] = defaultdict(MonthTotal)
     for rec in records:
@@ -278,10 +265,9 @@ def judged_cells(
 ) -> list[tuple[str, str, MonthTotal, MonthTotal]]:
     """(category, month, cell, year-earlier cell) for each category-month the guard judges.
 
-    Judged = the month is mixed (both systems have cases) when `mixed` is True,
-    or single-system when False, and the same month a year earlier has at
-    least `min_baseline` cases. `months` limits which months are considered
-    (default: all).
+    A month is judged when it is mixed (both systems have cases), or
+    single-system when `mixed` is False, and the same month a year earlier has
+    at least `min_baseline` cases. `months` limits which months are considered.
     """
     wanted = set(months) if months is not None else None
     result = []
@@ -320,8 +306,8 @@ def load_reviewed(path: str | Path = REVIEWED_PATH) -> set[tuple[str, str]]:
 class GuardResult:
     judged: int
     flags: list[Flag]  # mixed months above the threshold
-    unreviewed: list[Flag]  # flags not in the reviewed file: these fail the check
-    warnings: list[Flag]  # single-system months above the threshold: never fail
+    unreviewed: list[Flag]  # flags missing from the reviewed file, which fail the check
+    warnings: list[Flag]  # single-system months above the threshold, which never fail
 
     @property
     def passed(self) -> bool:
@@ -346,7 +332,7 @@ def evaluate_guard(
 
 
 def format_flags(flags: Sequence[Flag], reviewed: set[tuple[str, str]] | None = None) -> str:
-    """Table of flags; with `reviewed`, adds a status column (reviewed / NEW)."""
+    """Table of flags. With `reviewed`, adds a status column (reviewed or NEW)."""
     status = reviewed is not None
     header = (
         f"{'category':40} {'month':7} {'legacy':>7} {'new':>7} {'total':>7} "
@@ -362,11 +348,6 @@ def format_flags(flags: Sequence[Flag], reviewed: set[tuple[str, str]] | None = 
             line += "  reviewed" if (f.category, f.month) in reviewed else "  NEW"
         lines.append(line)
     return "\n".join(lines)
-
-
-# --------------------------------------------------------------------------- #
-# CLI
-# --------------------------------------------------------------------------- #
 
 
 def _legacy_resource_ids() -> list[str]:
@@ -413,7 +394,7 @@ def run_guard(
 
 
 def guard_summary(result: GuardResult) -> str:
-    """One line: judged, flagged and not reviewed counts."""
+    """Judged, flagged and not reviewed counts on one line."""
     return (
         f"mixed category-months judged: {result.judged}  "
         f"flagged: {len(result.flags)}  not reviewed: {len(result.unreviewed)}"
@@ -475,7 +456,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
-    check = sub.add_parser("check", help="duplicate guard: combined totals vs a year earlier")
+    check = sub.add_parser("check", help="duplicate guard, combined totals against a year earlier")
     check.add_argument("--lookup", type=Path, default=CATEGORY_LOOKUP_PATH)
     check.add_argument("--since", default="2025-01-01", help="earliest open date to fetch")
     check.add_argument("--threshold", type=float, default=YOY_THRESHOLD)

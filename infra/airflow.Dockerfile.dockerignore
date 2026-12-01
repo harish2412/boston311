@@ -1,4 +1,4 @@
-# The build only needs the requirements files; keep .env, .venv and data out of the context.
+# The build only needs the requirements files, so .env, .venv and data stay out of the context.
 *
 !common/requirements.txt
 !pipelines/requirements.txt

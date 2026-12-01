@@ -33,11 +33,6 @@ def _rows(*ids):
     return [{"_id": i, "case_id": f"C{i}"} for i in ids]
 
 
-# --------------------------------------------------------------------------- #
-# SQL building
-# --------------------------------------------------------------------------- #
-
-
 class TestBuildWindowSql:
     def test_with_filter(self):
         sql = fetch_data.build_window_sql(RID, "open_dt >= '2025-01-01'", 100, 50)
@@ -63,11 +58,6 @@ class TestBuildWindowSql:
     def test_any_resource_id(self):
         sql = fetch_data.build_window_sql("254adca6-64ab-4c5c-9fc0-a6da622be185", None, 0, 1)
         assert 'FROM "254adca6-64ab-4c5c-9fc0-a6da622be185"' in sql
-
-
-# --------------------------------------------------------------------------- #
-# HTTP + retries
-# --------------------------------------------------------------------------- #
 
 
 class TestDoRequest:
@@ -113,11 +103,6 @@ class TestDoRequest:
             pytest.raises(ValueError),
         ):
             fetch_data._do_request("SELECT 1")
-
-
-# --------------------------------------------------------------------------- #
-# Paging
-# --------------------------------------------------------------------------- #
 
 
 class TestPaging:

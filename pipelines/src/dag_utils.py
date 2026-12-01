@@ -1,17 +1,9 @@
-"""Task code shared by the daily and weekly ingestion DAGs.
+"""Task code for the ingestion DAGs, free of Airflow imports so it tests without Airflow.
 
-Kept free of Airflow imports so it can be tested without an Airflow install;
-the DAG files in pipelines/dags only wire these functions into operators.
-
-Flow (both DAGs):
-    CKAN sources -> normalize to the canonical schema -> local JSONL
-    -> GCS -> BigQuery staging (explicit schema) -> production
-
-    daily:  last N days (B311_DAILY_LOOKBACK_DAYS) of legacy 2026 and NEW SYSTEM,
-            MERGE into production on case_enquiry_id
-    weekly: every row of the history years, legacy 2026 and NEW SYSTEM,
-            ROW_NUMBER dedup on case_enquiry_id, then truncate and reload
-            production; the duplicate guard runs on the same file
+Both DAGs fetch from CKAN, normalize, write one local JSONL file, upload it to
+GCS and load a staging table. The daily DAG merges the last N days into
+production. The weekly DAG reloads production from every source and runs the
+duplicate guard on the same file.
 """
 
 from __future__ import annotations
@@ -45,16 +37,14 @@ logger = get_logger(__name__)
 INGESTED_AT = "_ingested_at"
 TARGET_COLUMNS: tuple[str, ...] = (*CANONICAL_COLUMNS, INGESTED_AT)
 
-# BigQuery types for the production and staging tables. Same types as the
-# original table, except case_enquiry_id (STRING: NEW ids look like
-# BCS-00240446) and the two added columns. CKAN's _full_text search column is
-# not kept: nothing downstream reads it.
+# Same types as the original table, except case_enquiry_id (STRING, since NEW
+# ids look like BCS-00240446) and the two added columns. CKAN's _full_text
+# search column is dropped because nothing downstream reads it.
 #
 # open_dt, sla_target_dt and closed_dt are Boston wall clock times in the
-# sources; they are converted to true UTC before loading (the original loaded
-# them as if they were UTC). Local hour or date downstream must say so:
-#   EXTRACT(HOUR FROM open_dt AT TIME ZONE "America/New_York"),
-#   DATE(open_dt, "America/New_York").
+# sources. They are converted to true UTC before loading (the original loaded
+# them as if they were UTC), so a local hour or date downstream must name the
+# zone, as in EXTRACT(HOUR FROM open_dt AT TIME ZONE "America/New_York").
 _INT_COLUMNS = {"_id", "location_zipcode"}
 _FLOAT_COLUMNS = {"latitude", "longitude"}
 _TIMESTAMP_COLUMNS = {"open_dt", "sla_target_dt", "closed_dt", INGESTED_AT}
@@ -72,18 +62,13 @@ def _bq_type(column: str) -> str:
 
 TARGET_SCHEMA: tuple[tuple[str, str], ...] = tuple((c, _bq_type(c)) for c in TARGET_COLUMNS)
 
-# Airflow pool with one slot, used by the tasks that write production (daily
-# MERGE, weekly TRUNCATE + INSERT) so they never run at the same time. Created
-# by airflow-init in infra/docker-compose.airflow.yml; create it by hand on Composer.
+# One-slot Airflow pool for the tasks that write production (daily MERGE,
+# weekly TRUNCATE + INSERT), so they never run at the same time. airflow-init
+# in infra/docker-compose.airflow.yml creates it. On Composer, create it by hand.
 PRODUCTION_POOL = "boston311_production"
 
 # Duplicate guard window, the same as `source_rule check`.
 GUARD_SINCE = "2025-01-01"
-
-
-# --------------------------------------------------------------------------- #
-# Sources and the local JSONL file
-# --------------------------------------------------------------------------- #
 
 
 @dataclass(frozen=True)
@@ -130,7 +115,7 @@ def weekly_sources(settings: Settings | None = None) -> list[SourceSpec]:
 
 
 def to_load_row(record: dict[str, Any], ingested_at: str) -> dict[str, Any]:
-    """Canonical record -> load row: local timestamps to UTC, plus _ingested_at."""
+    """Canonical record -> load row, with timestamps in UTC and _ingested_at added."""
     row = dict(record)
     for col in TIMESTAMP_COLUMNS:
         row[col] = local_to_utc(row.get(col))
@@ -179,10 +164,10 @@ def fetch_weekly(path: str | Path) -> int:
 
 
 def file_has_rows(path: str | Path) -> bool:
-    """True if the file exists and is not empty (gate for the load tasks)."""
+    """True if the file exists and is not empty. Gates the load tasks."""
     ok = os.path.exists(path) and os.path.getsize(path) > 0
     if not ok:
-        logger.info("No rows at %s; skipping the load", path)
+        logger.info("No rows at %s, skipping the load", path)
     return ok
 
 
@@ -202,11 +187,6 @@ def iter_jsonl(path: str | Path) -> Iterator[dict[str, Any]]:
         for line in f:
             if line.strip():
                 yield json.loads(line)
-
-
-# --------------------------------------------------------------------------- #
-# BigQuery
-# --------------------------------------------------------------------------- #
 
 
 def schema_fields() -> list[dict[str, str]]:
@@ -234,7 +214,7 @@ def _dedup_select(staging_fqn: str) -> str:
 
 
 def merge_sql(staging_fqn: str, target_fqn: str, columns: Sequence[str] = TARGET_COLUMNS) -> str:
-    """Daily: upsert the latest staging row per case_enquiry_id into production."""
+    """Daily upsert of the latest staging row per case_enquiry_id into production."""
     sets = ",\n        ".join(
         f"{c} = S.{c}" for c in columns if c not in ("case_enquiry_id", "_id")
     )
@@ -258,7 +238,7 @@ def merge_sql(staging_fqn: str, target_fqn: str, columns: Sequence[str] = TARGET
 def overwrite_sql(
     staging_fqn: str, target_fqn: str, columns: Sequence[str] = TARGET_COLUMNS
 ) -> str:
-    """Weekly: dedup staging on case_enquiry_id, then replace production's rows."""
+    """Weekly reload of production from staging, deduplicated on case_enquiry_id."""
     cols = ", ".join(columns)
     return f"""
     CREATE OR REPLACE TEMP TABLE _dedup AS
@@ -272,11 +252,6 @@ def overwrite_sql(
     """
 
 
-# --------------------------------------------------------------------------- #
-# Duplicate guard (weekly)
-# --------------------------------------------------------------------------- #
-
-
 class DuplicateGuardError(RuntimeError):
     """Flagged mixed category-months that are not in guard_reviewed.csv."""
 
@@ -284,7 +259,7 @@ class DuplicateGuardError(RuntimeError):
 def guard_records(path: str | Path, since: str = GUARD_SINCE) -> Iterator[dict[str, Any]]:
     """Rows of the weekly file opened on or after `since` (the CLI's window).
 
-    The file holds UTC times; open_dt goes back to Boston local time so the
+    The file holds UTC times. open_dt goes back to Boston local time so the
     guard counts the same months as `source_rule check`.
     """
     for rec in iter_jsonl(path):
@@ -301,9 +276,8 @@ def check_duplicates(
     """Run the duplicate guard on the weekly file.
 
     Unreviewed flags send an alert email and raise DuplicateGuardError, so the
-    task fails and shows up in the UI. The full report is logged once; the
-    return value and the error message are the one-line summary, so the task
-    log does not repeat the report.
+    task fails in the UI. The full report is logged once. The return value and
+    the error message are the one-line summary, so the log does not repeat it.
     """
     reviewed = source_rule.load_reviewed(reviewed_path)
     result = source_rule.run_guard(guard_records(path), reviewed, today=today)

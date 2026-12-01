@@ -40,11 +40,6 @@ NEW_ROW = {
 }
 
 
-# --------------------------------------------------------------------------- #
-# Sources and JSONL
-# --------------------------------------------------------------------------- #
-
-
 class TestGetRecentIso:
     def test_format(self):
         assert du.get_recent_iso(28, NOW) == "2026-11-03T00:00:00Z"
@@ -167,11 +162,6 @@ class TestFileHasRows:
         assert du.file_has_rows(path)
 
 
-# --------------------------------------------------------------------------- #
-# BigQuery
-# --------------------------------------------------------------------------- #
-
-
 def test_compose_creates_the_production_pool_with_one_slot():
     from common.config import REPO_ROOT
 
@@ -238,13 +228,8 @@ class TestOverwriteSql:
         assert "INSERT INTO `p.d.tgt`" in sql and "FROM _dedup;" in sql
 
 
-# --------------------------------------------------------------------------- #
-# Duplicate guard
-# --------------------------------------------------------------------------- #
-
-
 def _write_guard_file(path):
-    """Trees: 100 legacy cases in Mar 2025, then 80 legacy + 80 NEW in Mar 2026 (+60%).
+    """Trees has 100 legacy cases in Mar 2025, then 80 legacy + 80 NEW in Mar 2026 (+60%).
 
     Times are UTC, as the weekly file stores them. The NEW cases were opened at
     22:00 on 31 March Boston time (April in UTC) and must still count as March.
@@ -256,7 +241,7 @@ def _write_guard_file(path):
     rows = [row("legacy", "2025-03-10T12:00:00Z")] * 100
     rows += [row("legacy", "2026-03-10T12:00:00Z")] * 80
     rows += [row("new", "2026-04-01T02:00:00Z")] * 80
-    # 31 Dec 2024 at 22:00 Boston time: before the guard window, ignored.
+    # 31 Dec 2024 at 22:00 Boston time, before the guard window, so ignored.
     rows += [row("legacy", "2025-01-01T03:00:00Z")] * 500
     with open(path, "w", encoding="utf-8") as f:
         for r in rows:
@@ -291,7 +276,7 @@ class TestCheckDuplicates:
             pytest.raises(du.DuplicateGuardError) as err,
         ):
             du.check_duplicates(path, reviewed, today=TODAY)
-        # The error is the one-line summary; the full report is logged and emailed.
+        # The error is the one-line summary. The full report is logged and emailed.
         assert str(err.value).startswith(
             "mixed category-months judged: 1  flagged: 1  not reviewed: 1"
         )

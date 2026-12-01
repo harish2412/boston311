@@ -2,28 +2,28 @@
 # Based on the official Airflow 3.3.1 compose file, trimmed for one machine.
 #
 #   docker compose --env-file .env -f infra/docker-compose.airflow.yml up -d --build
-#   http://localhost:8080   (no login: every local user is admin)
+#   http://localhost:8080   (no login, every local user is admin)
 #   docker compose --env-file .env -f infra/docker-compose.airflow.yml down
 #
-# --env-file .env is required: compose reads it to fill ${B311_PROJECT_ID}
-# below (env_file only passes values into the containers).
+# --env-file .env is required. Compose reads it to fill ${B311_PROJECT_ID} below,
+# while env_file only passes values into the containers.
 #
-# Mounted read only: pipelines/dags (DAG folder), pipelines/ and common/ (the
-# code the DAGs import), and your gcloud Application Default Credentials.
+# pipelines/dags (the DAG folder), pipelines/ and common/ (the code the DAGs
+# import) and your gcloud Application Default Credentials are mounted read only.
 # Only infra/airflow/logs is writable. Settings come from the repo root .env.
 #
 # Run `gcloud auth application-default login` first. To mount a different
 # credentials file, set GCLOUD_ADC_FILE before `up`.
 #
-# GCP access: Airflow 3 creates no default connections, so google_cloud_default
-# is defined below as an env var connection. It has a project and no key file,
-# so the Google provider falls back to the mounted ADC file through
-# GOOGLE_APPLICATION_CREDENTIALS. Check it with:
+# Airflow 3 creates no default connections, so google_cloud_default is defined
+# below as an env var connection. It has a project and no key file, so the
+# Google provider falls back to the mounted ADC file through
+# GOOGLE_APPLICATION_CREDENTIALS. Check it with
 #   docker compose --env-file .env -f infra/docker-compose.airflow.yml exec airflow-scheduler python -m pipelines.src.check_airflow_gcp
 #
-# Composer compatibility: DAGs use only core Airflow 3 and the Google provider,
-# and tasks hand files over through /tmp, which works here because the
-# LocalExecutor runs every task in the scheduler container.
+# For Composer, the DAGs use only core Airflow 3 and the Google provider. Tasks
+# hand files over through /tmp, which works here because the LocalExecutor runs
+# every task in the scheduler container.
 
 name: boston311-airflow
 
@@ -42,7 +42,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
     # Local only values, shared by every component so task tokens and log
-    # requests validate. Not secrets: the UI is bound to 127.0.0.1.
+    # requests validate. They are not secrets, since the UI is bound to 127.0.0.1.
     AIRFLOW__API_AUTH__JWT_SECRET: boston311-local-jwt-secret
     AIRFLOW__API_AUTH__JWT_ISSUER: airflow
     AIRFLOW__API__SECRET_KEY: boston311-local-secret-key

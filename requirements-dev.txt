@@ -1,4 +1,4 @@
-# Root dev environment: shared config, pipeline code, tests, lint.
+# Root dev environment with shared config, pipeline code, tests and lint.
 -r pipelines/requirements.txt
 pytest>=8.3
 pytest-cov>=5.0

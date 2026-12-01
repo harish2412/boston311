@@ -6,7 +6,7 @@ requires-python = ">=3.11"
 
 # Root dev environment (uv sync installs the dev group by default).
 # Mirrors common/requirements.txt, pipelines/requirements.txt and
-# requirements-dev.txt; keep them in step when one changes.
+# requirements-dev.txt. common/tests/test_requirements_sync.py fails if they drift.
 [dependency-groups]
 common = [
     "python-dotenv>=1.0",

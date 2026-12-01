@@ -6,10 +6,9 @@
     Names come from common/config.py (which reads .env), so this script never
     hardcodes a project, bucket or dataset. Existing resources are left as is.
 
-    Resources created (all free while empty):
-      - APIs: bigquery, storage
-      - GCS bucket (uniform access, public access prevention)
-      - BigQuery datasets: raw, serving, monitoring
+    It enables the BigQuery and Storage APIs, then creates the GCS bucket
+    (uniform access, public access prevention) and the raw, serving and
+    monitoring BigQuery datasets. All of them are free while empty.
 
 .PARAMETER Python
     Python interpreter that has the common/ requirements installed.
@@ -48,7 +47,6 @@ function Test-Native {
 
 if (-not (Test-Path $Python)) { $Python = "python" }
 
-# ---- Resolve names from common/config.py -----------------------------------
 Push-Location $RepoRoot
 try {
     $json = & $Python -m common.config
@@ -70,15 +68,13 @@ Write-Host "BQ location:  $bqLocation"
 Write-Host "Datasets:     $($datasets -join ', ')"
 
 if ($WhatIf) {
-    Write-Host "WhatIf: no changes made."
+    Write-Host "WhatIf, so no changes were made."
     return
 }
 
-# ---- APIs ------------------------------------------------------------------
 Write-Host "Enabling APIs (no-op if already enabled)..."
 Invoke-Native gcloud @("services", "enable", "bigquery.googleapis.com", "storage.googleapis.com", "--project=$project")
 
-# ---- GCS bucket ------------------------------------------------------------
 if (Test-Native gcloud @("storage", "buckets", "describe", "gs://$bucket", "--project=$project")) {
     Write-Host "Bucket gs://$bucket already exists."
 } else {
@@ -92,7 +88,6 @@ if (Test-Native gcloud @("storage", "buckets", "describe", "gs://$bucket", "--pr
     )
 }
 
-# ---- BigQuery datasets -----------------------------------------------------
 foreach ($ds in $datasets) {
     if (Test-Native bq @("--project_id=$project", "show", "--format=none", "${project}:${ds}")) {
         Write-Host "Dataset $ds already exists."

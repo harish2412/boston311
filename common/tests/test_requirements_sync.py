@@ -1,9 +1,4 @@
-"""pyproject.toml dependency groups are the source of truth for dependencies.
-
-The per-service requirements files (used to build service images and venvs)
-must list exactly the same requirements as their group, following `-r`
-includes. Add a row to GROUP_FILES when a service gets its own group.
-"""
+"""Each requirements file lists exactly its pyproject.toml dependency group, the source of truth."""
 
 import re
 import tomllib
@@ -13,6 +8,7 @@ import pytest
 
 from common.config import REPO_ROOT
 
+# Add a row when a service gets its own group. test_every_group_has_a_file fails until then.
 GROUP_FILES = {
     "common": "common/requirements.txt",
     "pipelines": "pipelines/requirements.txt",

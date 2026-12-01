@@ -1,17 +1,8 @@
-"""Central configuration for every service.
+"""Settings for every service, read from the environment and the repo root `.env`.
 
-All GCP resource names (project, buckets, datasets, tables), CKAN source IDs and
-model names live here. Values come from environment variables, which are loaded
-from the repo root `.env` file when present. Nothing else in the repo should
-hardcode a project ID, bucket, dataset or table name.
-
-Usage:
-    from common.config import get_settings
-    s = get_settings()
-    s.tables.production_fqn   # "my-project.boston311.service_requests_2025"
-
-Run `python -m common.config` to print the resolved settings as JSON
-(used by infra/setup_gcp.ps1).
+This is the only place that names a GCP project, bucket, dataset, table, CKAN
+resource or model. `python -m common.config` prints the resolved settings as
+JSON for infra/setup_gcp.ps1.
 """
 
 from __future__ import annotations
@@ -81,17 +72,12 @@ def _default_project() -> str | None:
         return None
 
 
-# --------------------------------------------------------------------------- #
-# Sections
-# --------------------------------------------------------------------------- #
-
-
 @dataclass(frozen=True)
 class Sources:
     """Boston 311 CKAN resources (data.boston.gov)."""
 
     ckan_sql_url: str
-    # Frozen legacy-schema years used for full refreshes and backfill (2025 by default).
+    # Frozen legacy schema years, read in full by the weekly refresh (2025 by default).
     history_resource_ids: tuple[str, ...]
     legacy_2026_resource_id: str
     new_system_resource_id: str
@@ -226,13 +212,8 @@ class Settings:
         return asdict(self)
 
 
-# --------------------------------------------------------------------------- #
-# Loading
-# --------------------------------------------------------------------------- #
-
-
 def load_settings(env_file: Path | None = ENV_FILE, *, override: bool = False) -> Settings:
-    """Build Settings from the environment (after loading `.env` if it exists)."""
+    """Build Settings from the environment, after loading `.env` if it exists."""
     if env_file is not None and Path(env_file).exists():
         load_dotenv(env_file, override=override)
 

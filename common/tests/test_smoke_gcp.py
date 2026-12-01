@@ -1,8 +1,4 @@
-"""Smoke test: real settings load and the BigQuery client can talk to the project.
-
-Marked `integration`. Skipped automatically when Application Default Credentials
-are not available (e.g. CI without GCP auth).
-"""
+"""Real settings load and BigQuery answers. Skipped without Application Default Credentials."""
 
 import pytest
 

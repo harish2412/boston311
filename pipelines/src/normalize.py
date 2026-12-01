@@ -1,17 +1,9 @@
-"""Map rows from each CKAN source to the canonical schema.
+"""Map rows from each CKAN source to the canonical schema, the legacy column names.
 
-The canonical schema is the legacy column set (case_enquiry_id, open_dt, ...)
-plus `neighborhood_detail` (the NEW system's finer neighborhood name) and
-`source_system` ("legacy" or "new"). Every downstream table, feature and
-model reads these names, so each source gets one adapter here:
-
-    normalize_legacy(row)          legacy history years and legacy 2026
-    normalize_new(row, lookup)     NEW SYSTEM CRM (from Aug 2025)
-
-Fields with no counterpart in a source are NULL. Timestamps stay naive Boston
-local time in both sources (checked against the live API), so they are only
-reformatted, never shifted, here. The BigQuery loader converts them to UTC
-with `local_to_utc` (see pipelines/src/dag_utils.py).
+Two columns are added, `neighborhood_detail` (the NEW system's finer
+neighborhood) and `source_system`. Fields a source lacks are NULL. Both sources
+publish naive Boston local time (checked against the live API), so timestamps
+are only reformatted here. The loader converts them to UTC with `local_to_utc`.
 """
 
 from __future__ import annotations
@@ -80,7 +72,7 @@ TIMESTAMP_COLUMNS = ("open_dt", "sla_target_dt", "closed_dt")
 SOURCE_TZ = ZoneInfo("America/New_York")
 
 # NEW SYSTEM case_status -> legacy Open/Closed. Every value seen on 2026-11-29.
-# Only "Closed" has a close_date; all other states are still open work.
+# Only "Closed" has a close_date. All other states are still open work.
 NEW_STATUS_MAP: dict[str, str] = {
     "Closed": "Closed",
     "In progress": "Open",
@@ -93,17 +85,12 @@ NEW_STATUS_MAP: dict[str, str] = {
 Record = dict[str, Any]
 
 
-# --------------------------------------------------------------------------- #
-# Value helpers
-# --------------------------------------------------------------------------- #
-
-
 def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and value.strip() == "")
 
 
 def _to_str(value: Any) -> str | None:
-    """Text value; whole-number floats lose the trailing '.0'."""
+    """Text value. Whole-number floats lose the trailing '.0'."""
     if _blank(value):
         return None
     if isinstance(value, float) and value.is_integer():
@@ -131,7 +118,7 @@ def _to_float(value: Any) -> float | None:
 
 
 def to_timestamp(value: Any) -> str | None:
-    """ISO 8601 text, naive (Boston local), 'T' separator. Unparseable -> None."""
+    """Naive Boston local ISO 8601 text with a 'T' separator, or None if unparseable."""
     if _blank(value):
         return None
     try:
@@ -143,10 +130,10 @@ def to_timestamp(value: Any) -> str | None:
 
 
 def local_to_utc(value: str | None) -> str | None:
-    """Naive Boston local ISO text -> UTC ISO text with 'Z' (for BigQuery TIMESTAMP).
+    """Naive Boston local ISO text -> UTC ISO text with 'Z', for BigQuery TIMESTAMP.
 
-    In the repeated hour when clocks fall back, the first (EDT) reading is
-    used; times skipped when clocks spring forward keep the pre-change offset.
+    In the repeated hour when clocks fall back, the first (EDT) reading is used.
+    Times skipped when clocks spring forward keep the offset from before the change.
     """
     if value is None:
         return None
@@ -157,7 +144,7 @@ def local_to_utc(value: str | None) -> str | None:
 
 
 def utc_to_local(value: str | None) -> str | None:
-    """Inverse of local_to_utc: UTC ISO text ('Z' or offset) -> naive Boston local ISO."""
+    """UTC ISO text ('Z' or an offset) -> naive Boston local ISO. The inverse of local_to_utc."""
     if value is None:
         return None
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -171,7 +158,7 @@ def point_wkb_hex(latitude: Any, longitude: Any) -> str | None:
     lat, lon = _to_float(latitude), _to_float(longitude)
     if lat is None or lon is None:
         return None
-    # little endian, type = Point | SRID flag, srid, x, y
+    # Little endian, then type (Point with the SRID flag), SRID, x, y.
     return struct.pack("<BIIdd", 1, 0x20000001, 4326, lon, lat).hex().upper()
 
 
@@ -186,7 +173,7 @@ def map_new_status(value: Any) -> str | None:
 
 
 def _pwd_district(value: Any) -> str | None:
-    """Legacy pads numeric districts to two digits ('02'); NEW does not ('2')."""
+    """Legacy pads numeric districts to two digits ('02'), NEW does not ('2')."""
     text = _to_str(value)
     if text is not None and text.isdigit():
         return text.zfill(2)
@@ -212,18 +199,13 @@ def _join(*parts: Any) -> str | None:
     return text or None
 
 
-# --------------------------------------------------------------------------- #
-# Category lookup
-# --------------------------------------------------------------------------- #
-
-
 @dataclass(frozen=True)
 class CategoryLookup:
     """NEW labels -> legacy labels.
 
-    services:      service_name        -> (type, reason)
-    departments:   assigned_department -> (subject, department)
-    neighborhoods: neighborhood        -> legacy neighborhood grouping
+    `services` maps service_name to (type, reason), `departments` maps
+    assigned_department to (subject, department), and `neighborhoods` maps a
+    NEW neighborhood to its legacy grouping.
     """
 
     services: Mapping[str, tuple[str, str]] = field(default_factory=dict)
@@ -232,7 +214,7 @@ class CategoryLookup:
 
 
 def load_category_lookup(path: str | Path = CATEGORY_LOOKUP_PATH) -> CategoryLookup:
-    """Read the seed CSV (CATEGORY_LOOKUP_PATH format)."""
+    """Read the category lookup seed CSV."""
     services: dict[str, tuple[str, str]] = {}
     departments: dict[str, tuple[str, str]] = {}
     neighborhoods: dict[str, str] = {}
@@ -250,13 +232,8 @@ def load_category_lookup(path: str | Path = CATEGORY_LOOKUP_PATH) -> CategoryLoo
     return CategoryLookup(services=services, departments=departments, neighborhoods=neighborhoods)
 
 
-# --------------------------------------------------------------------------- #
-# Adapters
-# --------------------------------------------------------------------------- #
-
-
 def normalize_legacy(row: Mapping[str, Any]) -> Record:
-    """Legacy CKAN row -> canonical row. Same names; types made consistent across years."""
+    """Legacy CKAN row -> canonical row, with types made consistent across years."""
     out: Record = {col: row.get(col) for col in CANONICAL_COLUMNS}
     out["_id"] = _to_int(row.get("_id"))
     out["case_enquiry_id"] = _to_str(row.get("case_enquiry_id"))

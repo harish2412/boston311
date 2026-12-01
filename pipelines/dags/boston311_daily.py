@@ -1,11 +1,8 @@
-"""Daily ingestion: recent cases from legacy 2026 and NEW SYSTEM, merged into production.
+"""Daily ingestion of recent legacy 2026 and NEW SYSTEM cases, merged into production.
 
-create_target_if_missing >> fetch_daily_data >> check_nonempty >> upload_to_gcs
->> load_to_bq_staging >> merge_to_target >> cleanup_local_file
-
-cleanup_local_file deletes the /tmp file whatever happened upstream. It is a
-teardown task, so a failed upstream task still marks the run failed (a plain
-all_done leaf would let the run show success).
+cleanup_local_file is a teardown task, so it deletes the /tmp file whatever
+happened upstream and a failed upstream task still marks the run failed. A
+plain all_done leaf would let the run show success.
 """
 
 from datetime import datetime, timedelta
@@ -66,7 +63,7 @@ with DAG(
         task_id="check_nonempty",
         python_callable=dag_utils.file_has_rows,
         op_kwargs={"path": LOCAL_PATH},
-        # Skip only the load chain; the cleanup task keeps its own trigger rule.
+        # Skip only the load chain. The cleanup task keeps its own trigger rule.
         ignore_downstream_trigger_rules=False,
     )
 
@@ -103,12 +100,12 @@ with DAG(
         },
         project_id=settings.project_id,
         location=settings.bq_location,
-        # One slot shared with the weekly overwrite: never write production at once.
+        # Shares one slot with the weekly overwrite, so the two never write production at once.
         pool=dag_utils.PRODUCTION_POOL,
     )
 
-    # as_teardown() below sets trigger_rule to all_done_setup_success, which
-    # with no setup task acts as all_done: it runs after failures and skips too.
+    # as_teardown() below sets trigger_rule to all_done_setup_success, which acts
+    # as all_done when there is no setup task. It runs after failures and skips too.
     cleanup_local_file = PythonOperator(
         task_id="cleanup_local_file",
         python_callable=dag_utils.remove_local_file,

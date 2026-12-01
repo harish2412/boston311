@@ -7,7 +7,7 @@ from common import config as cfg
 
 @pytest.fixture
 def clean_env(monkeypatch):
-    # Drop every B311_* var so values from a real .env (loaded by other tests) can't leak in.
+    # Other tests load the real .env into os.environ, so clear every B311_* var first.
     for name in [n for n in os.environ if n.startswith("B311_")]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("B311_PROJECT_ID", "test-project")
