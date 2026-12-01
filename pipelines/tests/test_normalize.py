@@ -183,6 +183,37 @@ class TestHelpers:
         assert nz._precinct(None, 7) is None
 
 
+class TestUtcConversion:
+    @pytest.mark.parametrize(
+        ("local", "utc"),
+        [
+            ("2026-07-15T09:30:00", "2026-07-15T13:30:00Z"),  # EDT, UTC-4
+            ("2026-01-15T09:30:00", "2026-01-15T14:30:00Z"),  # EST, UTC-5
+            ("2026-11-10T16:20:23.880000", "2026-11-10T21:20:23.880000Z"),  # cutover
+            ("2026-03-31T22:00:00", "2026-04-01T02:00:00Z"),  # crosses a month
+            # Repeated hour on 2026-11-01: the first (EDT) reading is used.
+            ("2026-11-01T01:30:00", "2026-11-01T05:30:00Z"),
+            # Skipped hour on 2026-03-08: keeps the pre-change (EST) offset.
+            ("2026-03-08T02:30:00", "2026-03-08T07:30:00Z"),
+        ],
+    )
+    def test_local_to_utc(self, local, utc):
+        assert nz.local_to_utc(local) == utc
+
+    def test_none(self):
+        assert nz.local_to_utc(None) is None
+        assert nz.utc_to_local(None) is None
+
+    @pytest.mark.parametrize(
+        "local", ["2026-07-15T09:30:00", "2026-01-15T23:59:59.500000", "2026-11-01T01:30:00"]
+    )
+    def test_round_trip(self, local):
+        assert nz.utc_to_local(nz.local_to_utc(local)) == local
+
+    def test_utc_to_local_accepts_offsets(self):
+        assert nz.utc_to_local("2026-07-15T13:30:00+00:00") == "2026-07-15T09:30:00"
+
+
 # --------------------------------------------------------------------------- #
 # Legacy adapter
 # --------------------------------------------------------------------------- #

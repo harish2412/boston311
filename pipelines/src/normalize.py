@@ -10,7 +10,8 @@ model reads these names, so each source gets one adapter here:
 
 Fields with no counterpart in a source are NULL. Timestamps stay naive Boston
 local time in both sources (checked against the live API), so they are only
-reformatted, never shifted.
+reformatted, never shifted, here. The BigQuery loader converts them to UTC
+with `local_to_utc` (see pipelines/src/dag_utils.py).
 """
 
 from __future__ import annotations
@@ -20,9 +21,10 @@ import math
 import struct
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from common.config import REPO_ROOT
 from common.log import get_logger
@@ -73,6 +75,9 @@ CANONICAL_COLUMNS: tuple[str, ...] = (
 )
 
 TIMESTAMP_COLUMNS = ("open_dt", "sla_target_dt", "closed_dt")
+
+# Both CKAN sources write naive Boston wall clock times.
+SOURCE_TZ = ZoneInfo("America/New_York")
 
 # NEW SYSTEM case_status -> legacy Open/Closed. Every value seen on 2026-11-29.
 # Only "Closed" has a close_date; all other states are still open work.
@@ -135,6 +140,30 @@ def to_timestamp(value: Any) -> str | None:
         logger.warning("Unparseable timestamp %r", value)
         return None
     return parsed.isoformat()
+
+
+def local_to_utc(value: str | None) -> str | None:
+    """Naive Boston local ISO text -> UTC ISO text with 'Z' (for BigQuery TIMESTAMP).
+
+    In the repeated hour when clocks fall back, the first (EDT) reading is
+    used; times skipped when clocks spring forward keep the pre-change offset.
+    """
+    if value is None:
+        return None
+    local = datetime.fromisoformat(value)
+    if local.tzinfo is None:
+        local = local.replace(tzinfo=SOURCE_TZ)
+    return local.astimezone(UTC).replace(tzinfo=None).isoformat() + "Z"
+
+
+def utc_to_local(value: str | None) -> str | None:
+    """Inverse of local_to_utc: UTC ISO text ('Z' or offset) -> naive Boston local ISO."""
+    if value is None:
+        return None
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(SOURCE_TZ).replace(tzinfo=None).isoformat()
 
 
 def point_wkb_hex(latitude: Any, longitude: Any) -> str | None:

@@ -1,5 +1,4 @@
 import os
-from datetime import datetime
 
 import pytest
 
@@ -53,7 +52,6 @@ def test_sources(clean_env):
     assert src.history_resource_ids == ("9d7c2214-4709-478a-a2e8-fb2020a5bb94",)
     assert src.legacy_2026_resource_id == "1a0b420d-99f1-4887-9851-990b2a5a6e17"
     assert src.new_system_resource_id == "254adca6-64ab-4c5c-9fc0-a6da622be185"
-    assert src.cutover_ts == datetime(2026, 11, 10, 16, 20)
     assert src.page_size == 5000
     assert src.daily_lookback_days == 28
 
@@ -97,7 +95,7 @@ def test_missing_project_raises(clean_env, monkeypatch):
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("B311_PAGE_SIZE", "abc"), ("B311_CUTOVER_TS", "not-a-date")],
+    [("B311_PAGE_SIZE", "abc"), ("B311_CRITICAL_TOP_FRACTION", "not-a-number")],
 )
 def test_invalid_values_raise(clean_env, name, value):
     clean_env.setenv(name, value)
@@ -109,4 +107,6 @@ def test_to_dict_is_json_serialisable(clean_env):
     import json
 
     data = cfg.load_settings(env_file=None).to_dict()
-    assert json.loads(json.dumps(data))["sources"]["cutover_ts"] == "2026-11-10T16:20:00"
+    sources = json.loads(json.dumps(data))["sources"]
+    assert sources["page_size"] == 5000
+    assert "cutover_ts" not in sources

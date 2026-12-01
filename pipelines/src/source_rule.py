@@ -391,6 +391,58 @@ def cmd_derive(args: argparse.Namespace) -> int:
     return 0
 
 
+def complete_months(
+    totals: Mapping[tuple[str, str], MonthTotal], today: datetime | None = None
+) -> list[str]:
+    """Months in `totals` before the current one (the current month is partial)."""
+    current = (today or datetime.now()).strftime("%Y-%m")
+    return sorted({m for _, m in totals if m < current})
+
+
+def run_guard(
+    records: Iterable[Mapping[str, Any]],
+    reviewed: set[tuple[str, str]],
+    threshold: float = YOY_THRESHOLD,
+    min_baseline: int = MIN_BASELINE_CASES,
+    today: datetime | None = None,
+) -> GuardResult:
+    """Duplicate guard over canonical records of both sources, complete months only."""
+    totals = category_month_totals(records)
+    months = complete_months(totals, today)
+    return evaluate_guard(totals, reviewed, threshold, min_baseline, months)
+
+
+def guard_report(
+    result: GuardResult,
+    reviewed: set[tuple[str, str]],
+    threshold: float = YOY_THRESHOLD,
+    reviewed_path: str | Path = REVIEWED_PATH,
+) -> str:
+    """Plain text summary of a guard run, ending in PASS or FAIL."""
+    parts = [
+        f"mixed category-months judged: {result.judged}  "
+        f"flagged: {len(result.flags)}  not reviewed: {len(result.unreviewed)}"
+    ]
+    if result.flags:
+        parts.append(f"\nMixed months more than {threshold:.0%} above a year earlier:")
+        parts.append(format_flags(result.flags, reviewed))
+    if result.warnings:
+        parts.append(
+            f"\nWARNING: {len(result.warnings)} single-system months more than "
+            f"{threshold:.0%} above a year earlier (demand or mapping changes, "
+            "cannot be cross-system duplicates):"
+        )
+        parts.append(format_flags(result.warnings))
+    if result.passed:
+        parts.append("\nPASS: every flagged mixed month has been reviewed.")
+    else:
+        parts.append(
+            f"\nFAIL: {len(result.unreviewed)} flagged mixed months are not in {reviewed_path}. "
+            "Check them for cases entered in both systems, then add them to that file."
+        )
+    return "\n".join(parts)
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     settings = get_settings().sources
     lookup = load_category_lookup(args.lookup)
@@ -408,36 +460,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         )
         records.extend(normalize_records(legacy_rows, SOURCE_LEGACY))
 
-    totals = category_month_totals(records)
-    # Months after the first year of data have a baseline; the current month is
-    # partial, so judge only complete months up to the previous one.
-    current = datetime.now().strftime("%Y-%m")
-    months = sorted({m for _, m in totals if m < current})
     reviewed = load_reviewed(args.reviewed)
-    result = evaluate_guard(totals, reviewed, args.threshold, args.min_baseline, months)
-
-    print(
-        f"rows: {len(records)}  mixed category-months judged: {result.judged}  "
-        f"flagged: {len(result.flags)}  not reviewed: {len(result.unreviewed)}"
-    )
-    if result.flags:
-        print(f"\nMixed months more than {args.threshold:.0%} above a year earlier:")
-        print(format_flags(result.flags, reviewed))
-    if result.warnings:
-        print(
-            f"\nWARNING: {len(result.warnings)} single-system months more than "
-            f"{args.threshold:.0%} above a year earlier (demand or mapping changes, "
-            "cannot be cross-system duplicates):"
-        )
-        print(format_flags(result.warnings))
-    if not result.passed:
-        print(
-            f"\nFAIL: {len(result.unreviewed)} flagged mixed months are not in {args.reviewed}. "
-            "Check them for cases entered in both systems, then add them to that file."
-        )
-        return 1
-    print("\nPASS: every flagged mixed month has been reviewed.")
-    return 0
+    result = run_guard(records, reviewed, args.threshold, args.min_baseline)
+    print(f"rows: {len(records)}  " + guard_report(result, reviewed, args.threshold, args.reviewed))
+    return 0 if result.passed else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:

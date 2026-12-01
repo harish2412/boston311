@@ -316,6 +316,32 @@ class TestGuardReview:
         )
         assert sr.load_reviewed(path) == {("Graffiti", "2026-06")}
 
+    def test_complete_months_drops_current_month(self):
+        totals = {**self.TOTALS, ("Pothole", "2026-12"): sr.MonthTotal(legacy=0, new=999)}
+        months = sr.complete_months(totals, today=datetime(2026, 12, 1))
+        assert months == ["2025-06", "2025-07", "2026-06", "2026-07"]
+
+    def test_run_guard_on_records_skips_current_month(self):
+        records = [_rec("legacy", "Pothole", "2025-06-01T08:00:00")] * 100
+        records += [_rec("legacy", "Pothole", "2026-06-01T08:00:00")] * 100
+        records += [_rec("new", "Pothole", "2026-06-02T08:00:00")] * 100
+        flagged = sr.run_guard(records, reviewed=set(), today=datetime(2026, 7, 1))
+        assert [(f.category, f.month) for f in flagged.unreviewed] == [("Pothole", "2026-06")]
+        partial = sr.run_guard(records, reviewed=set(), today=datetime(2026, 6, 15))
+        assert partial.judged == 0 and partial.passed
+
+    def test_guard_report(self):
+        reviewed = {("Graffiti", "2026-06")}
+        result = sr.evaluate_guard(self.TOTALS, reviewed)
+        text = sr.guard_report(result, reviewed, reviewed_path="r.csv")
+        assert text.startswith("mixed category-months judged: 3  flagged: 2  not reviewed: 1")
+        assert "WARNING: 1 single-system months" in text
+        assert text.endswith("then add them to that file.") and "not in r.csv" in text
+        passed = sr.evaluate_guard(self.TOTALS, set(self.TOTALS))
+        assert sr.guard_report(passed, set(self.TOTALS)).endswith(
+            "PASS: every flagged mixed month has been reviewed."
+        )
+
 
 def test_committed_reviewed_file():
     with open(sr.REVIEWED_PATH, newline="", encoding="utf-8") as f:

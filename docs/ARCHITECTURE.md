@@ -85,6 +85,20 @@ Column mapping, new to canonical (implemented in `pipelines/src/normalize.py`):
 Principle: map to the values legacy data actually recorded, since the model learned those (e.g. Animal Care & Control -> department INFO, the code legacy used for animal cases). Reasons come from each legacy type's most common reason. Neighborhood groupings come from a ward/precinct crosswalk: the legacy grouping with most cases in the same precincts. Service names with no reasonable legacy match map to 'Other' (2.3% of NEW volume). The `match` column (exact / close / approx / none) and `note` record confidence.
 The priority model trains on legacy data as in the original; new-system open cases are scored after passing through the lookup.
 
+## Ingestion DAGs
+`pipelines/dags/` (Airflow 3), task code in `pipelines/src/dag_utils.py`. Both DAGs: fetch from CKAN, normalize to the canonical schema, write one local JSONL file with `_ingested_at`, upload to `gs://<bucket>/<raw_prefix>/<ds>/`, load to a staging table with an explicit schema, then update production. Both email on success and failure (`pipelines/src/email_alerts.py`; SMTP from `MONITOR_SMTP_*`, recipients from `B311_ALERT_TO`).
+
+| DAG | Schedule | Sources | Into production |
+|---|---|---|---|
+| `boston311_daily` | daily | legacy 2026 (`open_dt`) and NEW SYSTEM (`open_date`), last `B311_DAILY_LOOKBACK_DAYS` (28) | MERGE on case_enquiry_id, newest `_ingested_at` wins |
+| `boston311_weekly` | Mon 04:00 UTC | every row of the history years, legacy 2026, NEW SYSTEM | ROW_NUMBER dedup on case_enquiry_id, TRUNCATE, INSERT |
+
+Production schema = canonical columns + `_ingested_at`, partitioned by `DATE(_ingested_at)`. Types as in the original table except `case_enquiry_id` STRING; the original `_full_text` (CKAN search column) is dropped since nothing reads it. `open_dt`, `sla_target_dt` and `closed_dt` are converted from Boston local time (America/New_York) to true UTC at load, so TIMESTAMP means what it says and comparisons with `CURRENT_TIMESTAMP()` are right. The original loaded the local times as if they were UTC. In the repeated hour when clocks fall back, the first (EDT) reading is used. Local hour, weekday, month or date must name the zone: `EXTRACT(HOUR FROM open_dt AT TIME ZONE "America/New_York")`, `DATE(open_dt, "America/New_York")`; a plain `DATE(open_dt)` gives the UTC date. Canonical records in Python stay local; the weekly guard converts the file back to local before counting months.
+
+The weekly `duplicate_guard` task runs `source_rule.run_guard` on the weekly file (rows from 2025-01-01, as the CLI does). Flags missing from `guard_reviewed.csv` send an alert email and fail that task; the load does not wait for it.
+
+Local Airflow: `infra/docker-compose.airflow.yml` (LocalExecutor, Postgres, image from `infra/airflow.Dockerfile`). DAGs, `pipelines/`, `common/` and the gcloud ADC file are mounted read only; settings come from the repo `.env`, passed with `docker compose --env-file .env` so compose can also fill `B311_PROJECT_ID` into the `google_cloud_default` connection (`AIRFLOW_CONN_GOOGLE_CLOUD_DEFAULT`: project only, no key file, so the provider uses the ADC file at `GOOGLE_APPLICATION_CREDENTIALS`). Airflow 3 creates no default connections. `python -m pipelines.src.check_airflow_gcp`, run in a container, checks the ADC file, the connection, the hook's project and a token refresh. Tasks hand the file over through `/tmp`, which works because the LocalExecutor runs every task in the scheduler container. A final `cleanup_local_file` task deletes the file. It is an Airflow teardown task, so it runs even after an upstream failure or skip, and a failed upstream task still marks the run failed (a plain `all_done` leaf task would let the run show success).
+
 ## BigQuery names (original values; set real ones in .env)
 | Purpose | Dataset | Table |
 |---|---|---|

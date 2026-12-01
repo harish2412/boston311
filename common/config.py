@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -96,9 +95,6 @@ class Sources:
     history_resource_ids: tuple[str, ...]
     legacy_2026_resource_id: str
     new_system_resource_id: str
-    # Source rule: legacy rows with open_dt before this timestamp,
-    # NEW SYSTEM rows with open_date on or after it (Boston local time, naive).
-    cutover_ts: datetime
     page_size: int
     request_timeout_s: int
     daily_lookback_days: int
@@ -227,9 +223,7 @@ class Settings:
     alerts: Alerts = field(default_factory=lambda: Alerts(alert_to=()))
 
     def to_dict(self) -> dict:
-        data = asdict(self)
-        data["sources"]["cutover_ts"] = self.sources.cutover_ts.isoformat()
-        return data
+        return asdict(self)
 
 
 # --------------------------------------------------------------------------- #
@@ -252,12 +246,6 @@ def load_settings(env_file: Path | None = ENV_FILE, *, override: bool = False) -
     region = _env("B311_REGION", "us-central1")
     bq_location = _env("B311_BQ_LOCATION", "US")
 
-    cutover_raw = _env("B311_CUTOVER_TS", "2026-11-10T16:20:00")
-    try:
-        cutover_ts = datetime.fromisoformat(cutover_raw)
-    except ValueError as exc:
-        raise ConfigError(f"B311_CUTOVER_TS must be ISO 8601, got {cutover_raw!r}") from exc
-
     sources = Sources(
         ckan_sql_url=_env(
             "B311_CKAN_SQL_URL", "https://data.boston.gov/api/3/action/datastore_search_sql"
@@ -271,7 +259,6 @@ def load_settings(env_file: Path | None = ENV_FILE, *, override: bool = False) -
         new_system_resource_id=_env(
             "B311_NEW_SYSTEM_RESOURCE_ID", "254adca6-64ab-4c5c-9fc0-a6da622be185"
         ),
-        cutover_ts=cutover_ts,
         page_size=_env_int("B311_PAGE_SIZE", 5000),
         request_timeout_s=_env_int("B311_REQUEST_TIMEOUT_S", 30),
         daily_lookback_days=_env_int("B311_DAILY_LOOKBACK_DAYS", 28),

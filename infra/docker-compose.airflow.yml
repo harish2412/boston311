@@ -1,0 +1,137 @@
+# Local Airflow 3 for the Boston 311 pipelines (LocalExecutor + Postgres).
+# Based on the official Airflow 3.3.1 compose file, trimmed for one machine.
+#
+#   docker compose --env-file .env -f infra/docker-compose.airflow.yml up -d --build
+#   http://localhost:8080   (no login: every local user is admin)
+#   docker compose --env-file .env -f infra/docker-compose.airflow.yml down
+#
+# --env-file .env is required: compose reads it to fill ${B311_PROJECT_ID}
+# below (env_file only passes values into the containers).
+#
+# Mounted read only: pipelines/dags (DAG folder), pipelines/ and common/ (the
+# code the DAGs import), and your gcloud Application Default Credentials.
+# Only infra/airflow/logs is writable. Settings come from the repo root .env.
+#
+# Run `gcloud auth application-default login` first. To mount a different
+# credentials file, set GCLOUD_ADC_FILE before `up`.
+#
+# GCP access: Airflow 3 creates no default connections, so google_cloud_default
+# is defined below as an env var connection. It has a project and no key file,
+# so the Google provider falls back to the mounted ADC file through
+# GOOGLE_APPLICATION_CREDENTIALS. Check it with:
+#   docker compose --env-file .env -f infra/docker-compose.airflow.yml exec airflow-scheduler python -m pipelines.src.check_airflow_gcp
+#
+# Composer compatibility: DAGs use only core Airflow 3 and the Google provider,
+# and tasks hand files over through /tmp, which works here because the
+# LocalExecutor runs every task in the scheduler container.
+
+name: boston311-airflow
+
+x-airflow-common: &airflow-common
+  build:
+    context: ..
+    dockerfile: infra/airflow.Dockerfile
+    args:
+      AIRFLOW_VERSION: "3.3.1"
+      PYTHON_VERSION: "3.11"
+  image: boston311-airflow:3.3.1
+  env_file:
+    - ../.env
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    # Local only values, shared by every component so task tokens and log
+    # requests validate. Not secrets: the UI is bound to 127.0.0.1.
+    AIRFLOW__API_AUTH__JWT_SECRET: boston311-local-jwt-secret
+    AIRFLOW__API_AUTH__JWT_ISSUER: airflow
+    AIRFLOW__API__SECRET_KEY: boston311-local-secret-key
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.api_fastapi.auth.managers.simple.simple_auth_manager.SimpleAuthManager
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "True"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "True"
+    PYTHONPATH: /opt/b311
+    GOOGLE_APPLICATION_CREDENTIALS: /home/airflow/.config/gcloud/application_default_credentials.json
+    AIRFLOW_CONN_GOOGLE_CLOUD_DEFAULT: '{"conn_type": "google_cloud_platform", "extra": {"project": "${B311_PROJECT_ID:?B311_PROJECT_ID is empty. Set it in .env and pass --env-file .env}"}}'
+  volumes:
+    - ../pipelines/dags:/opt/airflow/dags:ro
+    - ../pipelines:/opt/b311/pipelines:ro
+    - ../common:/opt/b311/common:ro
+    - ${GCLOUD_ADC_FILE:-${APPDATA}/gcloud/application_default_credentials.json}:/home/airflow/.config/gcloud/application_default_credentials.json:ro
+    - ./airflow/logs:/opt/airflow/logs
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  airflow-init:
+    <<: *airflow-common
+    command: ["db", "migrate"]
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-db-volume:

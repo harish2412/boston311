@@ -16,16 +16,18 @@ NOTE: Boston moved 311 to a new CRM one category group at a time (mid 2025 to th
 - [x] `pipelines/src/normalize.py`: one adapter per source that maps rows to the canonical schema (the original column names), adds `source_system` (`legacy` or `new`) and `neighborhood_detail`, derives `geom_4326` from lat/lon, leaves unmappable fields NULL. Unit tests with sample rows from both sources
 - [x] Category lookup seed `pipelines/sql/category_lookup.csv` (service, department, neighborhood), reviewed by Hari 2026-11-29
 - [x] Source rule: union of legacy and NEW (drop nothing; IDs never collide). Duplicate guard `python -m pipelines.src.source_rule check` flags mixed category-months (both systems have cases) more than 30% above the same month a year earlier. Reviewed flags live in `pipelines/sql/guard_reviewed.csv`; single-system jumps are warnings only. Root dev environment is managed by uv (`uv sync`, Python 3.11 from `.python-version`); `[dependency-groups]` in pyproject.toml is the source of truth and a test fails if a requirements file disagrees. Move dates per category kept as diagnostics in `pipelines/sql/category_move_dates.csv`. Time zones confirmed: both sources are naive Boston local time
-- [ ] Run the duplicate guard in the weekly DAG and alert on flags
-- [ ] `B311_CUTOVER_TS` is no longer used to filter rows; decide whether the daily DAG still needs it (to stop polling legacy) or drop it from config
+- [x] Run the duplicate guard in the weekly DAG and alert on flags (task `duplicate_guard`, reads the weekly file; unreviewed flags email and fail the task, the load does not wait for it)
+- [x] `B311_CUTOVER_TS` dropped from config: no step filters on it, and legacy 2026 falls out of the daily window by itself (one empty CKAN request a day after 2026-12-08)
 - [x] In normalize, map NEW SYSTEM case_status values (e.g. "In progress") to the legacy Open/Closed values; list every distinct value first and test the mapping
-- [ ] Daily DAG: last 28 days from the NEW SYSTEM resource (and legacy until it stops changing), normalize, GCS JSONL, staging load, MERGE into production
-- [ ] Weekly DAG: full refresh from history + 2026 legacy + NEW SYSTEM, normalized, ROW_NUMBER dedup on case_enquiry_id
-- [ ] Local Airflow in Docker Compose, DAGs run end to end against BigQuery
-- [ ] Email alert helper
+- [x] Daily DAG: last 28 days from the NEW SYSTEM resource (and legacy until it stops changing), normalize, GCS JSONL, staging load, MERGE into production
+- [x] Weekly DAG: full refresh from history + 2026 legacy + NEW SYSTEM, normalized, ROW_NUMBER dedup on case_enquiry_id
+- [x] Local Airflow 3 in Docker Compose (`infra/docker-compose.airflow.yml`); both DAGs parse in the image
+- [ ] DAGs run end to end against BigQuery. Daily ran 2026-12-01 (17,763 new + 202 legacy rows, legacy ending at the cutover), before the UTC change; rerun daily, then run weekly
+- [x] Email alert helper (`pipelines/src/email_alerts.py`)
 
 ## Phase 2. Serving tables
 Reference: `boston311_build_filtered_tables.py`, `boston311_chat_service.py`, `boston311_fairness_weekly.py`
+NOTE: open_dt, closed_dt and sla_target_dt are now true UTC (see "Ingestion DAGs" in docs/ARCHITECTURE.md). Port the reference's plain `DATE(open_dt)` as `DATE(open_dt, "America/New_York")`. Its `DATETIME(open_dt, "America/New_York")` is now correct as written.
 - [ ] Filtered tables DAG (chatbot, dashboard)
 - [ ] Chat service DAG (weekly counts, case durations, search index, neighborhoods reference from geojson)
 - [ ] Fairness weekly DAG (slice metrics, bias alerts, actions taken)
@@ -33,6 +35,7 @@ Reference: `boston311_build_filtered_tables.py`, `boston311_chat_service.py`, `b
 ## Phase 3. ML features (MISSING FROM REFERENCE)
 `tbl_train_features` and `v_open_case_features` were built outside the repo, and the `y_priority` label definition is not in code.
 - [ ] Recover or redefine the label with Hari before writing SQL
+- hour_of_day, day_of_week and month must be Boston local: `EXTRACT(HOUR FROM open_dt AT TIME ZONE "America/New_York")` (timestamps are stored as true UTC)
 - [ ] `pipelines/sql/train_features.sql` and `open_case_features.sql` producing: neighborhood, reason, department, hour_of_day, day_of_week, month, neigh_open_14d, prev_repeat_90d_30m, dept_pressure_30d, y_priority
 - [ ] DAG task that rebuilds both
 
@@ -48,6 +51,7 @@ Reference: `reference/ml_prioritization_dashboard/`
 ## Phase 5. Flask dashboard
 - [ ] Pages: overview, work queues, neighborhoods, SLA performance, demand trends, analytics
 - [ ] Reads only from BigQuery serving tables
+- Local dates and hours need the zone (`DATE(open_dt, "America/New_York")`); `sla_target_dt < CURRENT_TIMESTAMP()` is correct as written
 
 ## Phase 6. Chatbot backend and frontend
 Reference: `reference/chatbot-backend/`, `reference/chatbot-frontend/`
@@ -62,6 +66,7 @@ NOTE: `case_enquiry_id` is now STRING (NEW SYSTEM ids look like `BCS-00240446`).
 
 ## Phase 7. sqlcoder fine tune
 NOTE: the original `training_data.jsonl` and trainer notebook describe `case_enquiry_id` as INTEGER in the schema text. Update them to STRING before training, and review any examples that compare it to a number.
+NOTE: timestamps are now true UTC. The training examples that use plain `DATE(open_dt)` (6) or `EXTRACT(HOUR ...)` (3) need `"America/New_York"` added; the `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), ...)` examples are fine. Say in the schema prompt that times are UTC.
 - [ ] QLoRA training script plus SLURM job for Explorer
 - [ ] Adapter pushed to Hugging Face or GCS
 - [ ] Serving decision (Vertex endpoint vs cheaper option), then plug into the SQL interface
