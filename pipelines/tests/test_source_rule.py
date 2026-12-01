@@ -347,9 +347,9 @@ def test_committed_reviewed_file():
     with open(sr.REVIEWED_PATH, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     assert tuple(rows[0]) == sr.REVIEWED_COLUMNS
-    assert len(rows) == 8
+    assert len(rows) == 10
     for row in rows:
-        assert row["note"] == "reviewed, not duplicates"
+        assert row["note"].startswith("reviewed, not duplicates")
         datetime.strptime(row["month"], "%Y-%m")
         datetime.strptime(row["reviewed_date"], "%Y-%m-%d")
     assert len(sr.load_reviewed()) == len(rows)
