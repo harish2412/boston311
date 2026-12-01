@@ -301,17 +301,20 @@ def check_duplicates(
     """Run the duplicate guard on the weekly file.
 
     Unreviewed flags send an alert email and raise DuplicateGuardError, so the
-    task fails and shows up in the UI. Returns the report when it passes.
+    task fails and shows up in the UI. The full report is logged once; the
+    return value and the error message are the one-line summary, so the task
+    log does not repeat the report.
     """
     reviewed = source_rule.load_reviewed(reviewed_path)
     result = source_rule.run_guard(guard_records(path), reviewed, today=today)
     report = source_rule.guard_report(result, reviewed, reviewed_path=reviewed_path)
     logger.info("Duplicate guard:\n%s", report)
+    summary = source_rule.guard_summary(result)
     if result.passed:
-        return report
+        return summary
 
     send_email(
         f"Duplicate guard: {len(result.unreviewed)} unreviewed flags",
         f"<h3>Duplicate guard flagged mixed category-months</h3><pre>{html.escape(report)}</pre>",
     )
-    raise DuplicateGuardError(report)
+    raise DuplicateGuardError(f"{summary}. See the report above or the alert email.")

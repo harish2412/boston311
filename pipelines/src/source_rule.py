@@ -412,6 +412,14 @@ def run_guard(
     return evaluate_guard(totals, reviewed, threshold, min_baseline, months)
 
 
+def guard_summary(result: GuardResult) -> str:
+    """One line: judged, flagged and not reviewed counts."""
+    return (
+        f"mixed category-months judged: {result.judged}  "
+        f"flagged: {len(result.flags)}  not reviewed: {len(result.unreviewed)}"
+    )
+
+
 def guard_report(
     result: GuardResult,
     reviewed: set[tuple[str, str]],
@@ -419,10 +427,7 @@ def guard_report(
     reviewed_path: str | Path = REVIEWED_PATH,
 ) -> str:
     """Plain text summary of a guard run, ending in PASS or FAIL."""
-    parts = [
-        f"mixed category-months judged: {result.judged}  "
-        f"flagged: {len(result.flags)}  not reviewed: {len(result.unreviewed)}"
-    ]
+    parts = [guard_summary(result)]
     if result.flags:
         parts.append(f"\nMixed months more than {threshold:.0%} above a year earlier:")
         parts.append(format_flags(result.flags, reviewed))

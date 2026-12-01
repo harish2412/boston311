@@ -334,7 +334,9 @@ class TestGuardReview:
         reviewed = {("Graffiti", "2026-06")}
         result = sr.evaluate_guard(self.TOTALS, reviewed)
         text = sr.guard_report(result, reviewed, reviewed_path="r.csv")
-        assert text.startswith("mixed category-months judged: 3  flagged: 2  not reviewed: 1")
+        summary = "mixed category-months judged: 3  flagged: 2  not reviewed: 1"
+        assert sr.guard_summary(result) == summary
+        assert text.splitlines()[0] == summary
         assert "WARNING: 1 single-system months" in text
         assert text.endswith("then add them to that file.") and "not in r.csv" in text
         passed = sr.evaluate_guard(self.TOTALS, set(self.TOTALS))

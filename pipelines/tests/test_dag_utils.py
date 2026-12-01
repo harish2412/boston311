@@ -285,18 +285,29 @@ class TestCheckDuplicates:
         path = tmp_path / "w.jsonl"
         _write_guard_file(path)
         reviewed = _reviewed_file(tmp_path / "r.csv")
-        with patch.object(du, "send_email") as send, pytest.raises(du.DuplicateGuardError) as err:
+        with (
+            patch.object(du, "send_email") as send,
+            patch.object(du.logger, "info") as log,
+            pytest.raises(du.DuplicateGuardError) as err,
+        ):
             du.check_duplicates(path, reviewed, today=TODAY)
-        assert "Trees" in str(err.value) and "FAIL" in str(err.value)
+        # The error is the one-line summary; the full report is logged and emailed.
+        assert str(err.value).startswith(
+            "mixed category-months judged: 1  flagged: 1  not reviewed: 1"
+        )
+        assert "\n" not in str(err.value) and "Trees" not in str(err.value)
+        assert "FAIL" in log.call_args.args[1]
         subject, body = send.call_args.args
         assert "1 unreviewed" in subject
-        assert "Trees" in body and "2026-03" in body
+        assert "Trees" in body and "2026-03" in body and "FAIL" in body
 
-    def test_reviewed_flag_passes_without_email(self, tmp_path):
+    def test_reviewed_flag_passes_with_one_line_summary(self, tmp_path):
         path = tmp_path / "w.jsonl"
         _write_guard_file(path)
         reviewed = _reviewed_file(tmp_path / "r.csv", ("Trees", "2026-03"))
-        with patch.object(du, "send_email") as send:
-            report = du.check_duplicates(path, reviewed, today=TODAY)
+        with patch.object(du, "send_email") as send, patch.object(du.logger, "info") as log:
+            summary = du.check_duplicates(path, reviewed, today=TODAY)
         send.assert_not_called()
-        assert "PASS" in report and "reviewed" in report
+        assert summary == "mixed category-months judged: 1  flagged: 1  not reviewed: 0"
+        report = log.call_args.args[1]
+        assert "PASS" in report and "Trees" in report and "reviewed" in report
