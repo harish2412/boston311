@@ -83,7 +83,15 @@ services:
 
   airflow-init:
     <<: *airflow-common
-    command: ["db", "migrate"]
+    # The pool lets the daily merge and weekly overwrite write production one at
+    # a time (name must match PRODUCTION_POOL in pipelines/src/dag_utils.py).
+    command:
+      - bash
+      - -c
+      - >-
+        airflow db migrate &&
+        airflow pools set boston311_production 1
+        'One writer at a time for the production table'
     restart: "no"
 
   airflow-apiserver:

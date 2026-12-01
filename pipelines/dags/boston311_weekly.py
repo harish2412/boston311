@@ -105,6 +105,8 @@ with DAG(
         },
         project_id=settings.project_id,
         location=settings.bq_location,
+        # One slot shared with the daily merge: never write production at once.
+        pool=dag_utils.PRODUCTION_POOL,
     )
 
     # No retry: the result would not change, and a retry would email twice.

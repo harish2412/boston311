@@ -57,6 +57,16 @@ def test_weekly(dagbag):
     _assert_cleanup(dag)
 
 
+def test_production_writes_share_one_pool(dagbag):
+    from pipelines.src.dag_utils import PRODUCTION_POOL
+
+    daily = dagbag.dags["boston311_daily"]
+    weekly = dagbag.dags["boston311_weekly"]
+    assert daily.get_task("merge_to_target").pool == PRODUCTION_POOL
+    assert weekly.get_task("overwrite_to_target").pool == PRODUCTION_POOL
+    assert daily.get_task("fetch_daily_data").pool == "default_pool"
+
+
 def _assert_cleanup(dag):
     """Cleanup runs last whatever happened, without deciding the run's state."""
     cleanup = dag.get_task("cleanup_local_file")

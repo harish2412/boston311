@@ -72,6 +72,11 @@ def _bq_type(column: str) -> str:
 
 TARGET_SCHEMA: tuple[tuple[str, str], ...] = tuple((c, _bq_type(c)) for c in TARGET_COLUMNS)
 
+# Airflow pool with one slot, used by the tasks that write production (daily
+# MERGE, weekly TRUNCATE + INSERT) so they never run at the same time. Created
+# by airflow-init in infra/docker-compose.airflow.yml; create it by hand on Composer.
+PRODUCTION_POOL = "boston311_production"
+
 # Duplicate guard window, the same as `source_rule check`.
 GUARD_SINCE = "2025-01-01"
 

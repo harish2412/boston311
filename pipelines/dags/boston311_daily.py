@@ -103,6 +103,8 @@ with DAG(
         },
         project_id=settings.project_id,
         location=settings.bq_location,
+        # One slot shared with the weekly overwrite: never write production at once.
+        pool=dag_utils.PRODUCTION_POOL,
     )
 
     # as_teardown() below sets trigger_rule to all_done_setup_success, which

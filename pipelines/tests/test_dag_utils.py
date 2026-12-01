@@ -172,6 +172,13 @@ class TestFileHasRows:
 # --------------------------------------------------------------------------- #
 
 
+def test_compose_creates_the_production_pool_with_one_slot():
+    from common.config import REPO_ROOT
+
+    compose = (REPO_ROOT / "infra" / "docker-compose.airflow.yml").read_text(encoding="utf-8")
+    assert f"airflow pools set {du.PRODUCTION_POOL} 1 " in " ".join(compose.split())
+
+
 class TestSchema:
     def test_columns_are_canonical_plus_ingested_at(self):
         assert (*CANONICAL_COLUMNS, "_ingested_at") == du.TARGET_COLUMNS
