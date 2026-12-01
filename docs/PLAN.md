@@ -10,10 +10,9 @@ Baseline first. Each phase ends with passing tests and a commit. One phase per w
 - [x] Smoke test that config loads and the BigQuery client connects
 
 ## Phase 1. Ingestion pipelines
-Reference code is in `reference/data_pipelines/`.
 Boston moved 311 to a new CRM one category group at a time (mid 2025 to the final cutover on 2026-11-10). Each legacy resource stops carrying a category when it moves, and new cases arrive in a separate NEW SYSTEM resource with different column names. See "Source schemas" in docs/ARCHITECTURE.md.
 - [x] `pipelines/src/fetch_data.py` (CKAN datastore_search_sql, paging) for any resource ID, plus tests
-- [x] `pipelines/src/normalize.py` with one adapter per source that maps rows to the canonical schema (the original column names), adds `source_system` (`legacy` or `new`) and `neighborhood_detail`, derives `geom_4326` from lat/lon, and leaves unmappable fields NULL. Unit tests with sample rows from both sources
+- [x] `pipelines/src/normalize.py` with one adapter per source that maps rows to the canonical schema (the legacy column names), adds `source_system` (`legacy` or `new`) and `neighborhood_detail`, derives `geom_4326` from lat/lon, and leaves unmappable fields NULL. Unit tests with sample rows from both sources
 - [x] Category lookup seed `pipelines/sql/category_lookup.csv` (service, department, neighborhood), reviewed by Hari 2026-11-29
 - [x] Source rule is the union of legacy and NEW (drop nothing, IDs never collide). Duplicate guard `python -m pipelines.src.source_rule check` flags mixed category-months (both systems have cases) more than 30% above the same month a year earlier. Reviewed flags live in `pipelines/sql/guard_reviewed.csv`, and single-system jumps are warnings only. The root dev environment is managed by uv (`uv sync`, Python 3.11 from `.python-version`). `[dependency-groups]` in pyproject.toml is the source of truth, and a test fails if a requirements file disagrees. Move dates per category are kept as diagnostics in `pipelines/sql/category_move_dates.csv`. Time zones confirmed, both sources are naive Boston local time
 - [x] Run the duplicate guard in the weekly DAG and alert on flags (task `duplicate_guard` reads the weekly file. Unreviewed flags email and fail the task, and the load does not wait for it)
@@ -26,13 +25,12 @@ Boston moved 311 to a new CRM one category group at a time (mid 2025 to the fina
 - [x] Email alert helper (`pipelines/src/email_alerts.py`)
 
 ## Phase 2. Serving tables
-Reference code is in `boston311_build_filtered_tables.py`, `boston311_chat_service.py` and `boston311_fairness_weekly.py`.
-open_dt, closed_dt and sla_target_dt are now true UTC (see "Ingestion DAGs" in docs/ARCHITECTURE.md). Port the reference's plain `DATE(open_dt)` as `DATE(open_dt, "America/New_York")`. Its `DATETIME(open_dt, "America/New_York")` is now correct as written.
+open_dt, closed_dt and sla_target_dt are true UTC (see "Ingestion DAGs" in docs/ARCHITECTURE.md). Local dates need `DATE(open_dt, "America/New_York")`, not a plain `DATE(open_dt)`. `DATETIME(open_dt, "America/New_York")` is also correct.
 - [ ] Filtered tables DAG (chatbot, dashboard)
 - [ ] Chat service DAG (weekly counts, case durations, search index, neighborhoods reference from geojson)
 - [ ] Fairness weekly DAG (slice metrics, bias alerts, actions taken)
 
-## Phase 3. ML features (MISSING FROM REFERENCE)
+## Phase 3. ML features
 `tbl_train_features` and `v_open_case_features` were built outside the repo, and the `y_priority` label definition is not in code.
 - [ ] Recover or redefine the label with Hari before writing SQL
 - hour_of_day, day_of_week and month must be Boston local, as in `EXTRACT(HOUR FROM open_dt AT TIME ZONE "America/New_York")` (timestamps are stored as true UTC)
@@ -40,7 +38,6 @@ open_dt, closed_dt and sla_target_dt are now true UTC (see "Ingestion DAGs" in d
 - [ ] DAG task that rebuilds both
 
 ## Phase 4. Priority model
-Reference code is in `reference/ml_prioritization_dashboard/`.
 - [ ] train.py with candidates, inverse frequency weights, MLflow, selection on val PR-AUC, retrain, test eval, rollback gate and GCS registry push
 - [ ] score.py scores open cases, marks the top 5% CRITICAL and writes `cases_ranking_ml`
 - [ ] bias_check.py and bias_mitigation.py (Fairlearn MetricFrame reports)
@@ -54,8 +51,7 @@ Reference code is in `reference/ml_prioritization_dashboard/`.
 - Local dates and hours need the zone (`DATE(open_dt, "America/New_York")`). `sla_target_dt < CURRENT_TIMESTAMP()` is correct as written
 
 ## Phase 6. Chatbot backend and frontend
-Reference code is in `reference/chatbot-backend/` and `reference/chatbot-frontend/`.
-`case_enquiry_id` is now STRING (NEW SYSTEM ids look like `BCS-00240446`). The original schema prompt (`sql_model/prompt_template.py`) and endpoint test describe it as INTEGER, so update them when porting.
+`case_enquiry_id` is STRING (NEW SYSTEM ids look like `BCS-00240446`). The schema prompt and endpoint tests must describe it as STRING, not INTEGER.
 - [ ] Router (topic relevance, procedural vs data query) with Gemini
 - [ ] FAQ retriever
 - [ ] Query parser and FAISS keyword RAG (index built by script, stored in GCS)
@@ -65,8 +61,8 @@ Reference code is in `reference/chatbot-backend/` and `reference/chatbot-fronten
 - [ ] RAG evaluation scripts, HTML frontend
 
 ## Phase 7. sqlcoder fine tune
-The original `training_data.jsonl` and trainer notebook describe `case_enquiry_id` as INTEGER in the schema text. Update them to STRING before training, and review any examples that compare it to a number.
-Timestamps are now true UTC. The training examples that use plain `DATE(open_dt)` (6) or `EXTRACT(HOUR ...)` (3) need `"America/New_York"` added. The `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), ...)` examples are fine. Say in the schema prompt that times are UTC.
+The schema text in `training_data.jsonl` must describe `case_enquiry_id` as STRING, and no example should compare it to a number.
+Timestamps are true UTC. Examples that use local dates or hours need `"America/New_York"`, as in `DATE(open_dt, "America/New_York")` or `EXTRACT(HOUR FROM open_dt AT TIME ZONE "America/New_York")`. `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), ...)` needs no zone. Say in the schema prompt that times are UTC.
 - [ ] QLoRA training script plus SLURM job for Explorer
 - [ ] Adapter pushed to Hugging Face or GCS
 - [ ] Serving decision (Vertex endpoint vs cheaper option), then plug into the SQL interface
@@ -76,7 +72,7 @@ Timestamps are now true UTC. The training examples that use plain `DATE(open_dt)
 - [ ] Priority model CI with performance and fairness gates, artifacts, failure email
 - [ ] Monitor and retrain workflow
 - [ ] Cloud Run deploy for dashboard and chatbot (Workload Identity Federation, no SA keys)
-- [ ] New README matching what exists
+- [x] New README matching what exists
 
 ## Later enhancements (do not start until Phase 8 is done)
 - SLA breach survival model

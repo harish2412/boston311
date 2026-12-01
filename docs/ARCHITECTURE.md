@@ -83,7 +83,7 @@ Column mapping from NEW to canonical, implemented in `pipelines/src/normalize.py
 - `neighborhood` -> legacy neighborhood grouping (the NEW name is kept in `neighborhood_detail`)
 
 Values map to what legacy data actually recorded, since the model learned those (e.g. Animal Care & Control -> department INFO, the code legacy used for animal cases). Reasons come from each legacy type's most common reason. Neighborhood groupings come from a ward/precinct crosswalk, taking the legacy grouping with most cases in the same precincts. Service names with no reasonable legacy match map to 'Other' (2.3% of NEW volume). The `match` column (exact / close / approx / none) and `note` record confidence.
-The priority model trains on legacy data as in the original. New-system open cases are scored after passing through the lookup.
+The priority model trains on legacy data. New-system open cases are scored after passing through the lookup.
 
 ## Ingestion DAGs
 `pipelines/dags/` (Airflow 3), with task code in `pipelines/src/dag_utils.py`. Both DAGs fetch from CKAN, normalize to the canonical schema, write one local JSONL file with `_ingested_at`, upload it to `gs://<bucket>/<raw_prefix>/<ds>/`, load a staging table with an explicit schema, then update production. Both email on success and failure (`pipelines/src/email_alerts.py`, SMTP from `MONITOR_SMTP_*`, recipients from `B311_ALERT_TO`).
@@ -93,9 +93,9 @@ The priority model trains on legacy data as in the original. New-system open cas
 | `boston311_daily` | daily | legacy 2026 (`open_dt`) and NEW SYSTEM (`open_date`), last `B311_DAILY_LOOKBACK_DAYS` (28) | MERGE on case_enquiry_id, newest `_ingested_at` wins |
 | `boston311_weekly` | Mon 04:00 UTC | every row of the history years, legacy 2026, NEW SYSTEM | ROW_NUMBER dedup on case_enquiry_id, TRUNCATE, INSERT |
 
-The production schema is the canonical columns plus `_ingested_at`, partitioned by `DATE(_ingested_at)`. Types match the original table except `case_enquiry_id`, which is STRING. The original `_full_text` (CKAN search column) is dropped since nothing reads it.
+The production schema is the canonical columns plus `_ingested_at`, partitioned by `DATE(_ingested_at)`. Types match the legacy table except `case_enquiry_id`, which is STRING. The legacy `_full_text` column (CKAN search column) is dropped since nothing reads it.
 
-`open_dt`, `sla_target_dt` and `closed_dt` are converted from Boston local time (America/New_York) to true UTC at load, so TIMESTAMP means what it says and comparisons with `CURRENT_TIMESTAMP()` are right. The original loaded the local times as if they were UTC. In the repeated hour when clocks fall back, the first (EDT) reading is used. Local hour, weekday, month or date must name the zone, as in `EXTRACT(HOUR FROM open_dt AT TIME ZONE "America/New_York")` or `DATE(open_dt, "America/New_York")`. A plain `DATE(open_dt)` gives the UTC date. Canonical records in Python stay local, and the weekly guard converts the file back to local before counting months.
+`open_dt`, `sla_target_dt` and `closed_dt` are converted from Boston local time (America/New_York) to true UTC at load, so TIMESTAMP means what it says and comparisons with `CURRENT_TIMESTAMP()` are right. The legacy table stored these local times as if they were UTC. In the repeated hour when clocks fall back, the first (EDT) reading is used. Local hour, weekday, month or date must name the zone, as in `EXTRACT(HOUR FROM open_dt AT TIME ZONE "America/New_York")` or `DATE(open_dt, "America/New_York")`. A plain `DATE(open_dt)` gives the UTC date. Canonical records in Python stay local, and the weekly guard converts the file back to local before counting months.
 
 Schedules are UTC, daily at 00:00 and weekly Mondays at 04:00. The two DAGs never write production at the same time. `merge_to_target` and `overwrite_to_target` share the one-slot pool `boston311_production`, so whichever comes second waits, even when a run is slow, retries or is triggered by hand. Fetching and the staging loads (separate tables) may still run side by side. `airflow-init` creates the pool locally. On Composer it must be created once (`airflow pools set boston311_production 1 ...`).
 
@@ -105,7 +105,7 @@ Local Airflow runs from `infra/docker-compose.airflow.yml` (LocalExecutor, Postg
 
 Tasks hand the file over through `/tmp`, which works because the LocalExecutor runs every task in the scheduler container. A final `cleanup_local_file` task deletes the file. It is an Airflow teardown task, so it runs even after an upstream failure or skip, and a failed upstream task still marks the run failed. A plain `all_done` leaf task would let the run show success.
 
-## BigQuery names (original values, set real ones in .env)
+## BigQuery names (defaults, set real ones in .env)
 | Purpose | Dataset | Table |
 |---|---|---|
 | Production requests | boston311 | service_requests_2025 |

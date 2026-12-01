@@ -1,6 +1,6 @@
 [project]
 name = "boston311"
-version = "2.0.0"
+version = "0.1.0"
 description = "Boston 311 data pipelines, case priority model, dashboard and chatbot"
 requires-python = ">=3.11"
 
